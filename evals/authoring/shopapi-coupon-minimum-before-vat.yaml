@@ -1,0 +1,37 @@
+repo: shopapi
+base:
+  - file: app/services/orders.py
+    old: |
+          subtotal = pricing.subtotal(lines)
+          coupon = None
+          if data.coupon_code:
+              coupon = coupons.validate_coupon(db, data.coupon_code, subtotal_cents=subtotal, now=now)
+    new: |
+          order_value = pricing.compute_totals(lines, tax_rate_bps=settings.tax_rate_bps).total_cents
+          coupon = None
+          if data.coupon_code:
+              coupon = coupons.validate_coupon(db, data.coupon_code, subtotal_cents=order_value, now=now)
+gold:
+  - file: app/services/orders.py
+    old: |
+          order_value = pricing.compute_totals(lines, tax_rate_bps=settings.tax_rate_bps).total_cents
+          coupon = None
+          if data.coupon_code:
+              coupon = coupons.validate_coupon(db, data.coupon_code, subtotal_cents=order_value, now=now)
+    new: |
+          # coupon minimums apply to the goods: the subtotal before VAT and before any discount
+          subtotal = pricing.subtotal(lines)
+          coupon = None
+          if data.coupon_code:
+              coupon = coupons.validate_coupon(db, data.coupon_code, subtotal_cents=subtotal, now=now)
+  - file: tests/test_coupons.py
+    old: |-
+      def test_rejected_coupon_does_not_touch_stock(
+    new: |-
+      def test_coupon_minimum_ignores_vat(client: TestClient, admin_headers, auth_headers, make_product) -> None:
+          create(client, admin_headers, min_subtotal_cents=5_000)
+          product = make_product(price_cents=4_250)
+          assert order(client, auth_headers, product.id, 1, coupon="SAVE10").status_code == 400
+
+
+      def test_rejected_coupon_does_not_touch_stock(

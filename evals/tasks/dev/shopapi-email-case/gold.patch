@@ -1,0 +1,31 @@
+diff --git a/app/services/users.py b/app/services/users.py
+index 655ea8d..591f51f 100644
+--- a/app/services/users.py
++++ b/app/services/users.py
+@@ -14,7 +14,8 @@ from app.services import audit
+ 
+ 
+ def normalize_email(email: str) -> str:
+-    return email.strip()
++    """E-mail addresses are case-insensitive: stored and compared lower-cased, without spaces."""
++    return email.strip().lower()
+ 
+ 
+ def _check_password(password: str, settings: Settings) -> None:
+diff --git a/tests/test_auth.py b/tests/test_auth.py
+index 5a54147..6ac9e68 100644
+--- a/tests/test_auth.py
++++ b/tests/test_auth.py
+@@ -29,6 +29,12 @@ def test_register_rejects_duplicate_email_case_insensitively(client: TestClient)
+     assert response.status_code == 409
+ 
+ 
++def test_login_with_differently_cased_email(client: TestClient) -> None:
++    client.post("/auth/register", json={"email": "Erin@Example.com", "password": PASSWORD})
++    response = client.post("/auth/login", json={"email": "erin@EXAMPLE.com", "password": PASSWORD})
++    assert response.status_code == 200
++
++
+ def test_register_rejects_short_password(client: TestClient) -> None:
+     response = client.post("/auth/register", json={"email": "bob@example.com", "password": "short"})
+     assert response.status_code == 422

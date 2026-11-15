@@ -1,0 +1,29 @@
+diff --git a/ledgerlib/businessdays.py b/ledgerlib/businessdays.py
+index 2b39b60..1adc207 100644
+--- a/ledgerlib/businessdays.py
++++ b/ledgerlib/businessdays.py
+@@ -40,7 +40,7 @@ def add_business_days(start: date, days: int, region: str) -> date:
+         return next_business_day(start, region)
+     step = timedelta(days=1 if days > 0 else -1)
+     remaining = abs(days)
+-    current = next_business_day(start, region) if days > 0 else start
++    current = start  # never counted, even when it is a business day
+     while remaining:
+         current += step
+         if is_business_day(current, region):
+diff --git a/tests/test_businessdays.py b/tests/test_businessdays.py
+index ca3dd71..fd5fb2b 100644
+--- a/tests/test_businessdays.py
++++ b/tests/test_businessdays.py
+@@ -42,6 +42,11 @@ def test_add_business_days(start: date, days: int, expected: date) -> None:
+     assert add_business_days(start, days, "DE") == expected
+ 
+ 
++def test_weekend_start_is_not_counted() -> None:
++    assert add_business_days(date(2026, 3, 7), 1, "DE") == MONDAY
++    assert add_business_days(date(2026, 12, 25), 1, "DE") == date(2026, 12, 28)
++
++
+ def test_add_zero_business_days_rolls_forward() -> None:
+     assert add_business_days(date(2026, 3, 7), 0, "DE") == MONDAY
+ 

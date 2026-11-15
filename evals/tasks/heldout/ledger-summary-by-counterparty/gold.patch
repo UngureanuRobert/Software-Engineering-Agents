@@ -1,0 +1,67 @@
+diff --git a/ledgerlib/reports.py b/ledgerlib/reports.py
+index e9d634b..9f8990d 100644
+--- a/ledgerlib/reports.py
++++ b/ledgerlib/reports.py
+@@ -62,19 +62,21 @@ class MonthRow:
+     transactions: int
+     inflow: Money
+     outflow: Money
++    counterparty: str = ""
+ 
+     @property
+     def net(self) -> Money:
+         return self.inflow + self.outflow
+ 
+ 
+-def monthly_summary(transactions: Iterable[Transaction]) -> list[MonthRow]:
+-    """Per month and currency: count, money in (positive) and money out (negative)."""
+-    groups: dict[tuple[str, str], list[Transaction]] = defaultdict(list)
++def monthly_summary(transactions: Iterable[Transaction], *, by_counterparty: bool = False) -> list[MonthRow]:
++    """Per month and currency (and counterparty): count, money in (positive) and money out (negative)."""
++    groups: dict[tuple[str, str, str], list[Transaction]] = defaultdict(list)
+     for t in transactions:
+-        groups[(t.booked_on.strftime("%Y-%m"), t.amount.currency)].append(t)
++        counterparty = t.counterparty.strip() if by_counterparty else ""
++        groups[(t.booked_on.strftime("%Y-%m"), t.amount.currency, counterparty)].append(t)
+     rows = []
+-    for (month, currency), items in sorted(groups.items()):
++    for (month, currency, counterparty), items in sorted(groups.items()):
+         inflow = Money.zero(currency)
+         outflow = Money.zero(currency)
+         for t in items:
+@@ -82,7 +84,16 @@ def monthly_summary(transactions: Iterable[Transaction]) -> list[MonthRow]:
+                 inflow = inflow + t.amount
+             else:
+                 outflow = outflow + t.amount
+-        rows.append(MonthRow(month=month, currency=currency, transactions=len(items), inflow=inflow, outflow=outflow))
++        rows.append(
++            MonthRow(
++                month=month,
++                currency=currency,
++                transactions=len(items),
++                inflow=inflow,
++                outflow=outflow,
++                counterparty=counterparty,
++            )
++        )
+     return rows
+ 
+ 
+diff --git a/tests/test_reports.py b/tests/test_reports.py
+index 91c88c1..668cca2 100644
+--- a/tests/test_reports.py
++++ b/tests/test_reports.py
+@@ -58,6 +58,13 @@ def test_monthly_summary() -> None:
+     assert march.net == Money.of("120", "EUR")
+ 
+ 
++def test_monthly_summary_by_counterparty() -> None:
++    a = Transaction("T1", date(2026, 3, 2), Money.of("10", "EUR"), "", "Acme")
++    b = Transaction("T2", date(2026, 3, 3), Money.of("5", "EUR"), "", "Beta")
++    rows = monthly_summary([a, b], by_counterparty=True)
++    assert [(r.counterparty, r.inflow.amount) for r in rows] == [("Acme", 10), ("Beta", 5)]
++
++
+ def test_render_monthly_summary() -> None:
+     text = render_monthly_summary(monthly_summary([tx(date(2026, 3, 2), "1234.5"), tx(date(2026, 3, 3), "-34.5")]))
+     lines = text.splitlines()

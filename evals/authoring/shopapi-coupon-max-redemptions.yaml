@@ -1,0 +1,27 @@
+repo: shopapi
+base:
+  - file: app/services/coupons.py
+    old: |
+      if coupon.max_redemptions is not None and coupon.redemptions >= coupon.max_redemptions:
+    new: |
+      if coupon.max_redemptions is not None and coupon.redemptions > coupon.max_redemptions:
+gold:
+  - file: app/services/coupons.py
+    old: |
+      if coupon.max_redemptions is not None and coupon.redemptions > coupon.max_redemptions:
+    new: |
+      if coupon.max_redemptions is not None and coupon.redemptions >= coupon.max_redemptions:
+  - file: tests/test_coupons.py
+    old: |-
+      def test_rejected_coupon_does_not_touch_stock(
+    new: |-
+      def test_coupon_redemption_limit(client: TestClient, admin_headers, auth_headers, make_product) -> None:
+          create(client, admin_headers, max_redemptions=1)
+          product = make_product(stock=5)
+          assert order(client, auth_headers, product.id, coupon="SAVE10").status_code == 201
+          response = order(client, auth_headers, product.id, coupon="SAVE10")
+          assert response.status_code == 400
+          assert response.json()["error"]["message"] == "coupon fully redeemed"
+
+
+      def test_rejected_coupon_does_not_touch_stock(

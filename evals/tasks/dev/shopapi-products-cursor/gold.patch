@@ -1,0 +1,162 @@
+diff --git a/app/pagination.py b/app/pagination.py
+index ca86e71..6a69964 100644
+--- a/app/pagination.py
++++ b/app/pagination.py
+@@ -1,5 +1,8 @@
+ from __future__ import annotations
+ 
++import base64
++import binascii
++import json
+ from dataclasses import dataclass
+ from typing import Any
+ 
+@@ -16,6 +19,7 @@ class Page[T](BaseModel):
+     page: int
+     size: int
+     pages: int
++    next_cursor: str | None = None
+ 
+ 
+ @dataclass(frozen=True)
+@@ -45,3 +49,20 @@ def paginate(session: Session, query: Select[Any], params: PageParams) -> tuple[
+ 
+ def page_count(total: int, size: int) -> int:
+     return max(1, -(-total // size))
++
++
++def encode_cursor(last_id: int) -> str:
++    """An opaque cursor pointing after the item with id ``last_id``."""
++    raw = json.dumps({"after": last_id}, separators=(",", ":")).encode()
++    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
++
++
++def decode_cursor(cursor: str) -> int:
++    try:
++        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
++        after = json.loads(raw)["after"]
++    except (binascii.Error, ValueError, KeyError, TypeError, UnicodeDecodeError) as exc:
++        raise ValidationFailed("invalid cursor", code="invalid_cursor") from exc
++    if not cursor or isinstance(after, bool) or not isinstance(after, int) or after < 0:
++        raise ValidationFailed("invalid cursor", code="invalid_cursor")
++    return after
+diff --git a/app/routers/products.py b/app/routers/products.py
+index 0c71715..680eb08 100644
+--- a/app/routers/products.py
++++ b/app/routers/products.py
+@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
+ from app import clock
+ from app.config import Settings
+ from app.deps import get_current_user, get_db, get_settings, require_admin
++from app.errors import ValidationFailed
+ from app.models import Product, Review, User
+-from app.pagination import Page, page_count, page_params
++from app.pagination import Page, decode_cursor, encode_cursor, page_count, page_params
+ from app.schemas import ProductIn, ProductOut, ProductUpdate, ReviewIn, ReviewOut
+ from app.services import catalog
+ 
+@@ -23,10 +24,31 @@ def list_products(
+     sort: str = "id",
+     page: int = 1,
+     size: int | None = None,
++    cursor: str | None = None,
+     db: Session = Depends(get_db),
+     settings: Settings = Depends(get_settings),
+ ) -> Page[ProductOut]:
+     params = page_params(page, size, default_size=settings.default_page_size, max_size=settings.max_page_size)
++    if cursor is not None:
++        if sort != "id" or page != 1:
++            raise ValidationFailed("a cursor only works with sort=id and without page", code="invalid_cursor")
++        items, total, more = catalog.list_products_after(
++            db,
++            decode_cursor(cursor),
++            params.size,
++            q=q,
++            category=category,
++            min_price_cents=min_price_cents,
++            max_price_cents=max_price_cents,
++        )
++        return Page[ProductOut](
++            items=[ProductOut.model_validate(p) for p in items],
++            total=total,
++            page=1,
++            size=params.size,
++            pages=page_count(total, params.size),
++            next_cursor=encode_cursor(items[-1].id) if more and items else None,
++        )
+     rows, total = catalog.list_products(
+         db,
+         params,
+@@ -42,6 +64,11 @@ def list_products(
+         page=params.page,
+         size=params.size,
+         pages=page_count(total, params.size),
++        next_cursor=(
++            encode_cursor(rows[-1].id)
++            if sort == "id" and rows and params.offset + len(rows) < total
++            else None
++        ),
+     )
+ 
+ 
+diff --git a/app/services/catalog.py b/app/services/catalog.py
+index f39923f..c8c6377 100644
+--- a/app/services/catalog.py
++++ b/app/services/catalog.py
+@@ -3,7 +3,7 @@ from __future__ import annotations
+ from datetime import datetime
+ from typing import Any
+ 
+-from sqlalchemy import Select, UnaryExpression, select
++from sqlalchemy import Select, UnaryExpression, func, select
+ from sqlalchemy.orm import Session
+ 
+ from app.errors import Conflict, NotFound, ValidationFailed
+@@ -69,6 +69,25 @@ def list_products(
+     return paginate(db, query, params)
+ 
+ 
++def list_products_after(
++    db: Session,
++    after_id: int,
++    size: int,
++    *,
++    q: str | None = None,
++    category: str | None = None,
++    min_price_cents: int | None = None,
++    max_price_cents: int | None = None,
++) -> tuple[list[Product], int, bool]:
++    """Keyset pagination by id: up to ``size`` products after ``after_id``, the total, whether more follow."""
++    query = product_query(
++        q=q, category=category, min_price_cents=min_price_cents, max_price_cents=max_price_cents
++    )
++    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
++    rows = list(db.scalars(query.where(Product.id > after_id).order_by(Product.id.asc()).limit(size + 1)))
++    return rows[:size], total, len(rows) > size
++
++
+ def get_product(db: Session, product_id: int, *, include_inactive: bool = False) -> Product:
+     product = db.get(Product, product_id)
+     if product is None or (not product.is_active and not include_inactive):
+diff --git a/tests/test_products.py b/tests/test_products.py
+index 24895f9..420dfc1 100644
+--- a/tests/test_products.py
++++ b/tests/test_products.py
+@@ -32,6 +32,17 @@ def test_pagination(client: TestClient, catalog) -> None:
+     assert body["size"] == 3
+ 
+ 
++def test_cursor_pagination(client: TestClient, catalog) -> None:
++    first = client.get("/products", params={"size": 3}).json()
++    assert first["next_cursor"]
++    rest = client.get("/products", params={"size": 3, "cursor": first["next_cursor"]}).json()
++    assert [p["name"] for p in rest["items"]] == ["Desk Lamp"]
++    assert rest["next_cursor"] is None
++    bad = client.get("/products", params={"cursor": "garbage"})
++    assert bad.status_code == 422
++    assert bad.json()["error"]["code"] == "invalid_cursor"
++
++
+ @pytest.mark.parametrize("params", [{"page": 0}, {"size": 0}, {"size": 101}])
+ def test_bad_pagination(client: TestClient, params) -> None:
+     assert client.get("/products", params=params).status_code == 422

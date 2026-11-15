@@ -1,0 +1,22 @@
+id: ledger-summary-by-counterparty
+repo: ledgerlib
+split: heldout
+category: feature
+title: Monthly summary per counterparty
+tags: [reports]
+issue: |
+  Treasury wants to see who money comes from and goes to each month. Add a keyword argument
+  `by_counterparty: bool = False` to `monthly_summary()`:
+
+  - with `by_counterparty=True`, rows are grouped by month, currency and counterparty (the transaction's
+    `counterparty` text, stripped of surrounding spaces; an empty counterparty is its own group, `""`);
+  - `MonthRow` gets a `counterparty` field (`""` when not grouping), so existing code that builds or reads rows keeps
+    working; rows are sorted by month, currency, then counterparty;
+  - without the flag the output is exactly as today; `render_monthly_summary()` is unchanged.
+expected_outcome: resolved
+expected_files: [ledgerlib/reports.py]
+acceptance:
+  - by_counterparty groups by month, currency and stripped counterparty
+  - MonthRow.counterparty defaults to ""; sorting month, currency, counterparty
+  - default output unchanged
+hidden_tests: [test_summary_by_counterparty.py]

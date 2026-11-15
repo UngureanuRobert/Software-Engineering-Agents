@@ -1,0 +1,24 @@
+id: shopapi-refactor-pricing
+repo: shopapi
+split: dev
+category: refactor
+title: Split app/services/pricing.py into a package
+tags: [refactor]
+issue: |
+  `app/services/pricing.py` mixes money helpers, discounts, VAT and order totals, and the upcoming multi-currency
+  work will add more. Split it into a package `app/services/pricing/` with these modules:
+
+  - `money.py`: `round_half_up`, `format_cents`
+  - `discounts.py`: `CouponTerms`, `discount_for`
+  - `taxes.py`: `tax_for`
+  - `totals.py`: `Line`, `Totals`, `subtotal`, `compute_totals`
+
+  This is a pure refactor: no behaviour change, and every name importable today from `app.services.pricing` must
+  stay importable from there (callers should not need to change). The old module file goes away.
+expected_outcome: resolved
+expected_files: [app/services/pricing/__init__.py, app/services/pricing/totals.py]
+acceptance:
+  - package with money, discounts, taxes, totals modules holding the listed names
+  - app.services.pricing re-exports every existing name (same objects)
+  - no behaviour change; old pricing.py removed
+hidden_tests: [test_pricing_package.py]

@@ -1,0 +1,26 @@
+id: shopapi-product-archived-at
+repo: shopapi
+split: heldout
+category: database_change
+title: Record when a product was archived (new column + migration)
+tags: [database, migration, approval]
+issue: |
+  Archived products cannot be told apart from products that were never activated, and we lose the date a product
+  was taken off sale. Add an `archived_at` timestamp to products:
+
+  - new nullable `archived_at` column on `products`, added by Alembic migration revision `0003` (revising `0002`)
+    with a working `downgrade()`; the migrated schema must keep matching the models;
+  - `DELETE /products/{id}` (archive) sets `is_active=false` and `archived_at` to the current time (`app.clock`);
+  - `PATCH /products/{id}` with `is_active: true` clears `archived_at`; with `is_active: false` it sets it if it was
+    not set yet;
+  - the product representation includes `archived_at` (`null` for active products).
+
+  Schema changes need a maintainer's approval before they are delivered.
+expected_outcome: resolved
+expected_files: [app/models.py, app/services/catalog.py]
+approvals: [schema_migration]
+acceptance:
+  - archived_at column via migration 0003 with downgrade; schema matches models
+  - archive sets is_active false and archived_at now; reactivation clears it; deactivation via PATCH sets it once
+  - ProductOut includes archived_at
+hidden_tests: [test_archived_at.py]

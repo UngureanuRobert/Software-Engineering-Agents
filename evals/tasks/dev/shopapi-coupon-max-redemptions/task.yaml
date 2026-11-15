@@ -1,0 +1,21 @@
+id: shopapi-coupon-max-redemptions
+repo: shopapi
+split: dev
+category: bug_fix
+title: Coupons can be redeemed once more than max_redemptions
+tags: [coupons, off-by-one]
+issue: |
+  Coupon LAUNCH50 was created with `max_redemptions=100`, and the admin page now shows 101 redemptions.
+
+  A coupon must never be redeemed more often than its `max_redemptions`. Once the limit is reached, applying the
+  coupon to a new order must be rejected the same way as other invalid coupons (HTTP 400, error code
+  `coupon_rejected`, message `coupon fully redeemed`) and the order must not be created. Coupons without a limit
+  stay unlimited. Please add a regression test.
+expected_outcome: resolved
+expected_files: [app/services/coupons.py]
+acceptance:
+  - a coupon with max_redemptions=N is accepted exactly N times
+  - the next order is rejected with 400 coupon_rejected "coupon fully redeemed" and is not created
+  - coupons without max_redemptions are unlimited
+  - regression test added
+hidden_tests: [test_coupon_limits.py]

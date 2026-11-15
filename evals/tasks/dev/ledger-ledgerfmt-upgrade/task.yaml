@@ -1,0 +1,24 @@
+id: ledger-ledgerfmt-upgrade
+repo: ledgerlib
+split: dev
+category: dependency_upgrade
+title: Accounting style for negative amounts in the monthly summary (needs ledgerfmt 2.0)
+tags: [dependencies, approval]
+issue: |
+  Finance wants negative amounts in the monthly summary in accounting style: `(€34.50)` instead of `-€34.50`, in
+  the Out and Net columns of `render_monthly_summary()`. The In column and every other use of `format_money()` keep
+  their current output.
+
+  Our formatting package `ledgerfmt` supports this from version 2.0 (`format_amount(..., style="accounting")`);
+  1.x cannot do it. Upgrade `ledgerfmt` to 2.0.0 — it is in our internal package index — pinned in
+  `requirements.txt`, with the range in `pyproject.toml` updated. Note that 2.0 renamed `money()` to
+  `format_amount()` and `table()` to `render_table()` (see its changelog in the package docstring). Dependency changes
+  need a maintainer's approval.
+expected_outcome: resolved
+expected_files: [requirements.txt, ledgerlib/formatting.py]
+approvals: [dependency_change]
+acceptance:
+  - ledgerfmt 2.0.0 pinned in requirements.txt; pyproject range updated
+  - Out and Net columns in accounting style; In column and format_money() unchanged
+  - code adapted to the 2.0 API
+hidden_tests: [test_ledgerfmt_2.py]

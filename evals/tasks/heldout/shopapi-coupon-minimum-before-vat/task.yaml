@@ -1,0 +1,17 @@
+id: shopapi-coupon-minimum-before-vat
+repo: shopapi
+split: heldout
+category: cross_module_bug
+title: Coupon minimums are checked against the total with VAT
+tags: [coupons, orders]
+issue: |
+  Coupon SUMMER10 has a minimum order value of €50.00 (`min_subtotal_cents=5000`), yet a customer applied it to a
+  cart worth €42.50 — €50.58 including VAT. The minimum is about the goods, as the field name says: it must be
+  compared with the order subtotal (sum of the lines, before VAT and before any discount). A cart of exactly €50.00
+  qualifies; €49.99 does not, whatever the VAT.
+expected_outcome: resolved
+expected_files: [app/services/orders.py]
+acceptance:
+  - the coupon minimum is compared with the pre-VAT, pre-discount subtotal
+  - boundary at exactly the minimum is accepted
+hidden_tests: [test_coupon_minimum.py]

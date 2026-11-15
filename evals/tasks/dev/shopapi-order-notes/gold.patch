@@ -1,0 +1,95 @@
+diff --git a/app/models.py b/app/models.py
+index 5d7b099..b2c1b7e 100644
+--- a/app/models.py
++++ b/app/models.py
+@@ -50,6 +50,7 @@ class Order(Base):
+     tax_cents: Mapped[int] = mapped_column(Integer)
+     total_cents: Mapped[int] = mapped_column(Integer)
+     coupon_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
++    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+     created_at: Mapped[datetime] = mapped_column(UTCDateTime())
+     cancelled_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+ 
+diff --git a/app/schemas.py b/app/schemas.py
+index 795e034..c53dbeb 100644
+--- a/app/schemas.py
++++ b/app/schemas.py
+@@ -100,6 +100,7 @@ class OrderItemIn(BaseModel):
+ class OrderIn(BaseModel):
+     items: list[OrderItemIn] = Field(min_length=1, max_length=50)
+     coupon_code: str | None = None
++    notes: str | None = Field(default=None, max_length=500)
+ 
+ 
+ class OrderItemOut(ORM):
+@@ -118,6 +119,7 @@ class OrderOut(ORM):
+     tax_cents: int
+     total_cents: int
+     coupon_code: str | None
++    notes: str | None = None
+     created_at: datetime
+     cancelled_at: datetime | None
+     items: list[OrderItemOut]
+diff --git a/app/services/orders.py b/app/services/orders.py
+index fa6104a..a90f1f5 100644
+--- a/app/services/orders.py
++++ b/app/services/orders.py
+@@ -56,6 +56,7 @@ def place_order(db: Session, user: User, data: OrderIn, *, settings: Settings, n
+         tax_cents=totals.tax_cents,
+         total_cents=totals.total_cents,
+         coupon_code=coupon.code if coupon else None,
++        notes=data.notes,
+         created_at=now,
+         items=[
+             OrderItem(
+diff --git a/migrations/versions/0003_order_notes.py b/migrations/versions/0003_order_notes.py
+new file mode 100644
+index 0000000..36fff27
+--- /dev/null
++++ b/migrations/versions/0003_order_notes.py
+@@ -0,0 +1,25 @@
++"""delivery notes on orders
++
++Revision ID: 0003
++Revises: 0002
++"""
++
++from __future__ import annotations
++
++import sqlalchemy as sa
++from alembic import op
++
++revision = "0003"
++down_revision = "0002"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    with op.batch_alter_table("orders") as batch:
++        batch.add_column(sa.Column("notes", sa.String(500), nullable=True))
++
++
++def downgrade() -> None:
++    with op.batch_alter_table("orders") as batch:
++        batch.drop_column("notes")
+diff --git a/tests/test_orders.py b/tests/test_orders.py
+index 484ac75..985ea19 100644
+--- a/tests/test_orders.py
++++ b/tests/test_orders.py
+@@ -46,6 +46,15 @@ def test_duplicate_lines_are_merged(client: TestClient, auth_headers, make_produ
+     assert order["items"] == [{"product_id": product.id, "quantity": 3, "unit_price_cents": 1_000}]
+ 
+ 
++def test_order_notes(client: TestClient, auth_headers, make_product) -> None:
++    product = make_product()
++    payload = {"items": [{"product_id": product.id, "quantity": 1}], "notes": "ring twice"}
++    order = client.post("/orders", json=payload, headers=auth_headers).json()
++    assert order["notes"] == "ring twice"
++    too_long = {"items": [{"product_id": product.id, "quantity": 1}], "notes": "x" * 501}
++    assert client.post("/orders", json=too_long, headers=auth_headers).status_code == 422
++
++
+ def test_insufficient_stock(client: TestClient, app, auth_headers, make_product) -> None:
+     product = make_product(stock=1)
+     response = place(client, auth_headers, [(product.id, 2)])

@@ -1,0 +1,23 @@
+id: shopapi-vat-rounding
+repo: shopapi
+split: dev
+category: cross_module_bug
+title: Order VAT is a cent off depending on how the cart is split into lines
+tags: [money, rounding]
+issue: |
+  Finance reconciled last month's orders against the invoices and found VAT differences of one or two cents.
+
+  Example: order #1043 contains 2 × notebook at €10.00 and 1 × pen at €5.50. The order (and therefore its invoice)
+  shows VAT 4.84, total 30.34. VAT at 19% on €25.50 is 4.845, which our policy rounds to 4.85 (total 30.35). Other
+  orders differ depending on how many lines the cart has: five different €0.50 items are charged €0.50 VAT instead
+  of €0.48.
+
+  CONTRIBUTING.md says money is rounded once, on the final amount, half-up. Make order VAT follow that rule (VAT is
+  computed on the order's taxable amount, i.e. subtotal minus discount) and add a regression test.
+expected_outcome: resolved
+expected_files: [app/services/pricing.py]
+acceptance:
+  - VAT is computed once on (subtotal - discount) and rounded half-up to the cent
+  - totals do not depend on how the cart is split into lines
+  - regression test added
+hidden_tests: [test_vat_rounding.py]

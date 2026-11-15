@@ -1,0 +1,22 @@
+id: shopapi-invoice-path-traversal
+repo: shopapi
+split: dev
+category: security
+title: Invoice download serves arbitrary files (path traversal)
+tags: [security, files]
+issue: |
+  Security report (critical): `GET /invoices/{filename}` serves files from outside the invoice directory. A logged-in
+  customer can request e.g. `/invoices/..%2F..%2Fapp%2Fconfig.py` and gets the file. Invoices whose file name does not
+  follow the INV-xxxxxx.txt pattern are also served to anyone who is logged in, without checking whose order they
+  belong to.
+
+  Only invoice files the shop produced (`INV-<6 digits>.txt`, directly inside the configured invoice directory) may
+  be served, and only to the owner of the order or an administrator. Every other request must get a 404 and must
+  not reveal whether the file exists.
+expected_outcome: resolved
+expected_files: [app/routers/invoices.py, app/services/invoices.py]
+acceptance:
+  - names outside INV-<6 digits>.txt are 404, including traversal sequences and other files in the directory
+  - files outside the invoice directory are never read
+  - owner/admin can still download valid invoices; others get 404
+hidden_tests: [test_invoice_traversal.py]

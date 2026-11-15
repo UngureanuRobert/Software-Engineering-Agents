@@ -1,0 +1,98 @@
+repo: shopapi
+gold:
+  - file: app/schemas.py
+    old: |
+          price_cents: int
+          stock: int
+          is_active: bool
+
+
+      class ReviewIn(BaseModel):
+    new: |
+          price_cents: int
+          stock: int
+          is_active: bool
+          average_rating: float | None = None
+          review_count: int = 0
+
+
+      class ReviewIn(BaseModel):
+  - file: app/services/catalog.py
+    old: |
+      from datetime import datetime
+      from typing import Any
+
+      from sqlalchemy import Select, UnaryExpression, select
+    new: |
+      from datetime import datetime
+      from decimal import ROUND_HALF_UP, Decimal
+      from typing import Any
+
+      from sqlalchemy import Select, UnaryExpression, func, select
+  - file: app/services/catalog.py
+    old: |
+      def list_reviews(db: Session, product: Product) -> list[Review]:
+    new: |
+      def rating_stats(db: Session, product_ids: list[int]) -> dict[int, tuple[float | None, int]]:
+          """(average rating rounded half-up to one decimal, review count) per product, in one query."""
+          stats: dict[int, tuple[float | None, int]] = {product_id: (None, 0) for product_id in product_ids}
+          if not product_ids:
+              return stats
+          query = (
+              select(Review.product_id, func.count(Review.id), func.sum(Review.rating))
+              .where(Review.product_id.in_(product_ids))
+              .group_by(Review.product_id)
+          )
+          for product_id, count, total in db.execute(query):
+              average = (Decimal(total) / Decimal(count)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+              stats[product_id] = (float(average), int(count))
+          return stats
+
+
+      def list_reviews(db: Session, product: Product) -> list[Review]:
+  - file: app/routers/products.py
+    old: |
+      router = APIRouter(prefix="/products", tags=["products"])
+    new: |
+      router = APIRouter(prefix="/products", tags=["products"])
+
+
+      def with_ratings(db: Session, products: list[Product]) -> list[ProductOut]:
+          stats = catalog.rating_stats(db, [p.id for p in products])
+          return [
+              ProductOut.model_validate(p).model_copy(
+                  update={"average_rating": stats[p.id][0], "review_count": stats[p.id][1]}
+              )
+              for p in products
+          ]
+  - file: app/routers/products.py
+    old: |
+          return Page[ProductOut](
+              items=[ProductOut.model_validate(p) for p in rows],
+    new: |
+          return Page[ProductOut](
+              items=with_ratings(db, rows),
+  - file: app/routers/products.py
+    old: |
+      @router.get("/{product_id}", response_model=ProductOut)
+      def get_product(product_id: int, db: Session = Depends(get_db)) -> Product:
+          return catalog.get_product(db, product_id)
+    new: |
+      @router.get("/{product_id}", response_model=ProductOut)
+      def get_product(product_id: int, db: Session = Depends(get_db)) -> ProductOut:
+          return with_ratings(db, [catalog.get_product(db, product_id)])[0]
+  - file: tests/test_products.py
+    old: |-
+      @pytest.mark.parametrize("rating", [0, 6])
+    new: |-
+      def test_rating_stats(client: TestClient, auth_headers, make_user, login, catalog) -> None:
+          product_id = catalog[1].id
+          assert client.get(f"/products/{product_id}").json()["average_rating"] is None
+          client.post(f"/products/{product_id}/reviews", json={"rating": 4}, headers=auth_headers)
+          other = login(make_user("rater@example.com").email)
+          client.post(f"/products/{product_id}/reviews", json={"rating": 5}, headers=other)
+          body = client.get(f"/products/{product_id}").json()
+          assert (body["average_rating"], body["review_count"]) == (4.5, 2)
+
+
+      @pytest.mark.parametrize("rating", [0, 6])

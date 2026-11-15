@@ -1,0 +1,13 @@
+diff --git a/ledgerlib/tax.py b/ledgerlib/tax.py
+index f711435..5355220 100644
+--- a/ledgerlib/tax.py
++++ b/ledgerlib/tax.py
+@@ -26,7 +26,7 @@ class TaxTable:
+ 
+     def allows_exemption(self, region: str) -> bool:
+         """Reverse-charge exemptions only exist for customers registered in an EU region."""
+-        return region.upper() in self.exemption_regions
++        return region in self.exemption_regions
+ 
+     def effective_rate(self, region: str, code: str, *, exempt: bool) -> Decimal:
+         if exempt and self.allows_exemption(region):

@@ -1,0 +1,24 @@
+id: shopapi-product-ratings
+repo: shopapi
+split: dev
+category: feature
+title: Show average rating and review count on products
+tags: [catalog, reviews]
+issue: |
+  The storefront wants review stats next to every product. Add two fields to the product representation returned by
+  `GET /products/{id}` and by the items of `GET /products`:
+
+  - `average_rating`: the mean of the product's review ratings, rounded to one decimal half-up (4.25 -> 4.3),
+    `null` when the product has no reviews;
+  - `review_count`: the number of reviews (0 when there are none).
+
+  The product list is our busiest endpoint: computing the stats must not add one query per product (a page of 20
+  products must use a constant number of SQL queries).
+expected_outcome: resolved
+expected_files: [app/schemas.py, app/routers/products.py]
+acceptance:
+  - average_rating rounded to 1 decimal half-up, null without reviews
+  - review_count, 0 without reviews
+  - both on GET /products/{id} and in GET /products items
+  - constant number of queries for the list
+hidden_tests: [test_product_ratings.py]

@@ -1,0 +1,113 @@
+diff --git a/app/routers/products.py b/app/routers/products.py
+index 0c71715..71b4261 100644
+--- a/app/routers/products.py
++++ b/app/routers/products.py
+@@ -14,6 +14,16 @@ from app.services import catalog
+ router = APIRouter(prefix="/products", tags=["products"])
+ 
+ 
++def with_ratings(db: Session, products: list[Product]) -> list[ProductOut]:
++    stats = catalog.rating_stats(db, [p.id for p in products])
++    return [
++        ProductOut.model_validate(p).model_copy(
++            update={"average_rating": stats[p.id][0], "review_count": stats[p.id][1]}
++        )
++        for p in products
++    ]
++
++
+ @router.get("", response_model=Page[ProductOut])
+ def list_products(
+     q: str | None = None,
+@@ -37,7 +47,7 @@ def list_products(
+         max_price_cents=max_price_cents,
+     )
+     return Page[ProductOut](
+-        items=[ProductOut.model_validate(p) for p in rows],
++        items=with_ratings(db, rows),
+         total=total,
+         page=params.page,
+         size=params.size,
+@@ -46,8 +56,8 @@ def list_products(
+ 
+ 
+ @router.get("/{product_id}", response_model=ProductOut)
+-def get_product(product_id: int, db: Session = Depends(get_db)) -> Product:
+-    return catalog.get_product(db, product_id)
++def get_product(product_id: int, db: Session = Depends(get_db)) -> ProductOut:
++    return with_ratings(db, [catalog.get_product(db, product_id)])[0]
+ 
+ 
+ @router.post("", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
+diff --git a/app/schemas.py b/app/schemas.py
+index 795e034..252540b 100644
+--- a/app/schemas.py
++++ b/app/schemas.py
+@@ -73,6 +73,8 @@ class ProductOut(ORM):
+     price_cents: int
+     stock: int
+     is_active: bool
++    average_rating: float | None = None
++    review_count: int = 0
+ 
+ 
+ class ReviewIn(BaseModel):
+diff --git a/app/services/catalog.py b/app/services/catalog.py
+index f39923f..37e7ac4 100644
+--- a/app/services/catalog.py
++++ b/app/services/catalog.py
+@@ -1,9 +1,10 @@
+ from __future__ import annotations
+ 
+ from datetime import datetime
++from decimal import ROUND_HALF_UP, Decimal
+ from typing import Any
+ 
+-from sqlalchemy import Select, UnaryExpression, select
++from sqlalchemy import Select, UnaryExpression, func, select
+ from sqlalchemy.orm import Session
+ 
+ from app.errors import Conflict, NotFound, ValidationFailed
+@@ -125,5 +126,21 @@ def add_review(db: Session, product: Product, user: User, data: ReviewIn, *, now
+     return review
+ 
+ 
++def rating_stats(db: Session, product_ids: list[int]) -> dict[int, tuple[float | None, int]]:
++    """(average rating rounded half-up to one decimal, review count) per product, in one query."""
++    stats: dict[int, tuple[float | None, int]] = {product_id: (None, 0) for product_id in product_ids}
++    if not product_ids:
++        return stats
++    query = (
++        select(Review.product_id, func.count(Review.id), func.sum(Review.rating))
++        .where(Review.product_id.in_(product_ids))
++        .group_by(Review.product_id)
++    )
++    for product_id, count, total in db.execute(query):
++        average = (Decimal(total) / Decimal(count)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
++        stats[product_id] = (float(average), int(count))
++    return stats
++
++
+ def list_reviews(db: Session, product: Product) -> list[Review]:
+     return list(db.scalars(select(Review).where(Review.product_id == product.id).order_by(Review.id)))
+diff --git a/tests/test_products.py b/tests/test_products.py
+index 24895f9..77a9d5d 100644
+--- a/tests/test_products.py
++++ b/tests/test_products.py
+@@ -125,6 +125,16 @@ def test_reviews(client: TestClient, auth_headers, catalog) -> None:
+     assert [r["rating"] for r in reviews] == [5]
+ 
+ 
++def test_rating_stats(client: TestClient, auth_headers, make_user, login, catalog) -> None:
++    product_id = catalog[1].id
++    assert client.get(f"/products/{product_id}").json()["average_rating"] is None
++    client.post(f"/products/{product_id}/reviews", json={"rating": 4}, headers=auth_headers)
++    other = login(make_user("rater@example.com").email)
++    client.post(f"/products/{product_id}/reviews", json={"rating": 5}, headers=other)
++    body = client.get(f"/products/{product_id}").json()
++    assert (body["average_rating"], body["review_count"]) == (4.5, 2)
++
++
+ @pytest.mark.parametrize("rating", [0, 6])
+ def test_review_rating_bounds(client: TestClient, auth_headers, catalog, rating) -> None:
+     response = client.post(

@@ -1,0 +1,27 @@
+id: shopapi-products-cursor
+repo: shopapi
+split: dev
+category: api_change
+title: Cursor pagination for GET /products
+tags: [api, pagination]
+issue: |
+  Partners syncing our catalog page through `GET /products?page=N` get duplicates and gaps whenever products are
+  added or archived while they page, and deep pages are slow. Add cursor-based pagination to `GET /products`:
+
+  - the response gets a new field `next_cursor`: an opaque string when more items follow the returned page and the
+    sort is `id` (the default), otherwise `null` (also for page-based requests, so clients can switch to cursors
+    after the first page);
+  - `GET /products?cursor=<next_cursor>&size=N` returns the next N products in id order, after the last item of the
+    previous page — stable even if products are added or archived in between; all the existing filters still apply;
+  - a malformed or tampered cursor, a cursor combined with a `sort` other than `id`, or a cursor combined with
+    `page` other than 1 is rejected with 422 and error code `invalid_cursor`;
+  - everything else in the response stays as it is (existing clients keep working).
+expected_outcome: resolved
+expected_files: [app/routers/products.py]
+acceptance:
+  - next_cursor is returned for sort=id when more items follow, null otherwise
+  - following cursors visits every matching product exactly once, in id order, stable under concurrent changes
+  - filters apply in cursor mode
+  - bad cursors and cursor+sort/page combinations give 422 invalid_cursor
+  - page-based pagination unchanged
+hidden_tests: [test_cursor_pagination.py]

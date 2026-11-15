@@ -1,0 +1,36 @@
+repo: ledgerlib
+base:
+  - file: ledgerlib/fx.py
+    old: |
+      from decimal import ROUND_HALF_EVEN, Decimal
+    new: |
+      from decimal import Decimal
+  - file: ledgerlib/fx.py
+    old: |
+          amount = (money.amount * rate).quantize(target.quantum, rounding=ROUND_HALF_EVEN)
+    new: |
+          amount = Decimal(str(round(float(money.amount) * float(rate), target.exponent)))
+gold:
+  - file: ledgerlib/fx.py
+    old: |
+      from decimal import Decimal
+    new: |
+      from decimal import ROUND_HALF_EVEN, Decimal
+  - file: ledgerlib/fx.py
+    old: |
+          amount = Decimal(str(round(float(money.amount) * float(rate), target.exponent)))
+    new: |
+          # exact Decimal arithmetic, rounded once to the target's minor unit (treasury rule: half-even)
+          amount = (money.amount * rate).quantize(target.quantum, rounding=ROUND_HALF_EVEN)
+  - file: tests/test_fx.py
+    old: |-
+      def test_convert_same_currency_is_identity(
+    new: |-
+      def test_convert_rounds_half_even_without_floats() -> None:
+          rates = RateTable()
+          rates.add_rate("EUR", "USD", DAY, "1.0000")
+          assert convert(Money.of("2.675", "EUR"), "USD", rates, DAY).amount == Decimal("2.68")
+          assert str(convert(Money.of("108.5", "EUR"), "USD", rates, DAY).amount) == "108.50"
+
+
+      def test_convert_same_currency_is_identity(

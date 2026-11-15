@@ -1,0 +1,116 @@
+repo: ledgerlib
+gold:
+  - file: ledgerlib/dialects.py
+    create: |
+      """CSV dialects for bank statement import/export, and the registry that holds them."""
+
+      from __future__ import annotations
+
+      from dataclasses import dataclass
+
+      from ledgerlib.errors import LedgerError
+
+
+      @dataclass(frozen=True)
+      class Dialect:
+          name: str
+          delimiter: str
+          date_format: str
+          decimal: str = "."
+
+
+      _REGISTRY: dict[str, Dialect] = {}
+
+
+      def register_dialect(dialect: Dialect) -> Dialect:
+          if dialect.name in _REGISTRY:
+              raise ValueError(f"CSV dialect {dialect.name!r} is already registered")
+          _REGISTRY[dialect.name] = dialect
+          return dialect
+
+
+      def get_dialect(name: str) -> Dialect:
+          try:
+              return _REGISTRY[name]
+          except KeyError as exc:
+              raise LedgerError(f"unknown CSV dialect {name!r}") from exc
+
+
+      def resolve(dialect: str | Dialect) -> Dialect:
+          return dialect if isinstance(dialect, Dialect) else get_dialect(dialect)
+
+
+      STANDARD = register_dialect(Dialect(name="standard", delimiter=",", date_format="%Y-%m-%d", decimal="."))
+      BANK_A = register_dialect(Dialect(name="bank-a", delimiter=";", date_format="%d.%m.%Y", decimal=","))
+  - file: ledgerlib/csvio.py
+    old: |
+      DIALECTS: dict[str, dict[str, str]] = {
+          "standard": {"delimiter": ",", "date_format": "%Y-%m-%d", "decimal": "."},
+          "bank-a": {"delimiter": ";", "date_format": "%d.%m.%Y", "decimal": ","},
+      }
+
+
+      def _dialect(name: str) -> dict[str, str]:
+          try:
+              return DIALECTS[name]
+          except KeyError as exc:
+              raise LedgerError(f"unknown CSV dialect {name!r}") from exc
+
+
+    new: ""
+  - file: ledgerlib/csvio.py
+    old: |
+      from ledgerlib.errors import LedgerError, ParseError
+    new: |
+      from ledgerlib.dialects import Dialect, resolve
+      from ledgerlib.errors import LedgerError, ParseError
+  - file: ledgerlib/csvio.py
+    old: |
+      def read_transactions(text: str, *, dialect: str = "standard") -> list[Transaction]:
+          options = _dialect(dialect)
+          reader = csv.DictReader(io.StringIO(text), delimiter=options["delimiter"])
+    new: |
+      def read_transactions(text: str, *, dialect: str | Dialect = "standard") -> list[Transaction]:
+          options = resolve(dialect)
+          reader = csv.DictReader(io.StringIO(text), delimiter=options.delimiter)
+  - file: ledgerlib/csvio.py
+    old: |
+                  amount = parse_amount(row["amount"], options["decimal"])
+    new: |
+                  amount = parse_amount(row["amount"], options.decimal)
+  - file: ledgerlib/csvio.py
+    old: |
+                          booked_on=parse_date(row["booked_on"], options["date_format"]),
+    new: |
+                          booked_on=parse_date(row["booked_on"], options.date_format),
+  - file: ledgerlib/csvio.py
+    old: |
+      def write_transactions(transactions: Iterable[Transaction], *, dialect: str = "standard") -> str:
+          options = _dialect(dialect)
+          buffer = io.StringIO()
+          writer = csv.writer(buffer, delimiter=options["delimiter"], lineterminator="\n")
+    new: |
+      def write_transactions(transactions: Iterable[Transaction], *, dialect: str | Dialect = "standard") -> str:
+          options = resolve(dialect)
+          buffer = io.StringIO()
+          writer = csv.writer(buffer, delimiter=options.delimiter, lineterminator="\n")
+  - file: ledgerlib/csvio.py
+    old: |
+                      t.booked_on.strftime(options["date_format"]),
+                      format_amount(t.amount.amount, options["decimal"]),
+    new: |
+                      t.booked_on.strftime(options.date_format),
+                      format_amount(t.amount.amount, options.decimal),
+  - file: tests/test_csvio.py
+    old: |-
+      def test_round_trip_standard(
+    new: |-
+      def test_custom_dialect() -> None:
+          from ledgerlib.dialects import Dialect
+
+          pipes = Dialect(name="pipes-test", delimiter="|", date_format="%Y-%m-%d", decimal=".")
+          transactions = read_transactions(STANDARD)
+          assert read_transactions(write_transactions(transactions, dialect=pipes), dialect=pipes) == transactions
+
+
+      def test_round_trip_standard(

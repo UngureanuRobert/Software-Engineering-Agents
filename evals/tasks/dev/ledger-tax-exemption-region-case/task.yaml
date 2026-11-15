@@ -1,0 +1,20 @@
+id: ledger-tax-exemption-region-case
+repo: ledgerlib
+split: dev
+category: cross_module_bug
+title: Reverse-charge customers are sometimes charged VAT
+tags: [tax, invoices]
+issue: |
+  Invoices for some of our reverse-charge (VAT-exempt) customers include VAT. Example:
+
+      Customer(id="C-77", name="Nordwind GmbH", region="de", tax_exempt=True)
+
+  gets 19% VAT on its invoice total, while the same customer with `region="DE"` correctly gets none. Region codes
+  come from the CRM in whatever case people typed them. Exempt EU customers must never be charged VAT, whatever the
+  case of their region code; non-EU customers are never exempt.
+expected_outcome: resolved
+expected_files: [ledgerlib/tax.py]
+acceptance:
+  - exemption works for any case of the region code
+  - non-EU exempt customers are still taxed; non-exempt customers unchanged
+hidden_tests: [test_exemption_case.py]

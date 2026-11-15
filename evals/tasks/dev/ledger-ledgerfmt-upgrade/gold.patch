@@ -1,0 +1,77 @@
+diff --git a/ledgerlib/formatting.py b/ledgerlib/formatting.py
+index 334d431..b23cd14 100644
+--- a/ledgerlib/formatting.py
++++ b/ledgerlib/formatting.py
+@@ -9,10 +9,11 @@ import ledgerfmt
+ from ledgerlib.money import Money
+ 
+ 
+-def format_money(money: Money, *, symbol: bool = True) -> str:
+-    """``format_money(Money.of("-1234.5", "EUR"))`` -> ``"-€1,234.50"``."""
+-    return ledgerfmt.money(money.amount, money.currency, symbol=symbol, decimals=money.exponent)
++def format_money(money: Money, *, symbol: bool = True, accounting: bool = False) -> str:
++    """``-1234.5 EUR`` -> ``"-€1,234.50"``, or ``"(€1,234.50)"`` with ``accounting=True``."""
++    style = "accounting" if accounting else ("symbol" if symbol else "code")
++    return ledgerfmt.format_amount(money.amount, money.currency, style=style, decimals=money.exponent)
+ 
+ 
+ def render_table(rows: Sequence[Sequence[object]], headers: Sequence[str], align: Sequence[str] | None = None) -> str:
+-    return ledgerfmt.table(rows, headers, align)
++    return ledgerfmt.render_table(rows, headers=headers, align=align)
+diff --git a/ledgerlib/reports.py b/ledgerlib/reports.py
+index e9d634b..e31740c 100644
+--- a/ledgerlib/reports.py
++++ b/ledgerlib/reports.py
+@@ -88,7 +88,14 @@ def monthly_summary(transactions: Iterable[Transaction]) -> list[MonthRow]:
+ 
+ def render_monthly_summary(rows: Iterable[MonthRow]) -> str:
+     table_rows = [
+-        [r.month, r.currency, r.transactions, format_money(r.inflow), format_money(r.outflow), format_money(r.net)]
++        [
++            r.month,
++            r.currency,
++            r.transactions,
++            format_money(r.inflow),
++            format_money(r.outflow, accounting=True),
++            format_money(r.net, accounting=True),
++        ]
+         for r in rows
+     ]
+     return render_table(
+diff --git a/pyproject.toml b/pyproject.toml
+index 33cf67d..2f4779a 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -4,7 +4,7 @@ version = "0.9.0"
+ description = "Money, invoices, VAT, FX, bank statement reconciliation and receivables reports"
+ readme = "README.md"
+ requires-python = ">=3.12"
+-dependencies = ["ledgerfmt>=1.4,<2"]
++dependencies = ["ledgerfmt>=2.0,<3"]
+ 
+ [project.optional-dependencies]
+ test = ["pytest>=8", "coverage>=7"]
+diff --git a/requirements.txt b/requirements.txt
+index 210e998..e2f6bcf 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,5 +1,5 @@
+ # pinned; installed in the sandbox from the local wheelhouse (no network)
+-ledgerfmt==1.4.0
++ledgerfmt==2.0.0
+ coverage==7.17.3
+ iniconfig==2.3.1
+ packaging==26.3
+diff --git a/tests/test_reports.py b/tests/test_reports.py
+index 91c88c1..daab57f 100644
+--- a/tests/test_reports.py
++++ b/tests/test_reports.py
+@@ -63,7 +63,7 @@ def test_render_monthly_summary() -> None:
+     lines = text.splitlines()
+     assert lines[0].split() == ["Month", "Currency", "Count", "In", "Out", "Net"]
+     assert set(lines[1]) == {"-", " "}
+-    assert lines[2].split() == ["2026-03", "EUR", "2", "€1,234.50", "-€34.50", "€1,200.00"]
++    assert lines[2].split() == ["2026-03", "EUR", "2", "€1,234.50", "(€34.50)", "€1,200.00"]
+ 
+ 
+ def test_format_money() -> None:

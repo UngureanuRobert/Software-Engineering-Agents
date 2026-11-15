@@ -1,0 +1,24 @@
+id: shopapi-order-notes
+repo: shopapi
+split: dev
+category: database_change
+title: Delivery notes on orders (new column + migration)
+tags: [database, migration, approval]
+issue: |
+  Customers want to leave a note for the courier ("leave it with the neighbour"). Add an optional `notes` field to
+  orders:
+
+  - `POST /orders` accepts `notes` (optional, at most 500 characters; longer notes are rejected with 422);
+  - order responses (`GET /orders/{id}`, lists, the create response) include `notes`, `null` when none was given;
+  - store it in a new nullable `notes` column on `orders`, added by Alembic migration revision `0003` (revising
+    `0002`) with a working `downgrade()`; the migrated schema must keep matching the models.
+
+  Schema changes need a maintainer's approval before they are delivered.
+expected_outcome: resolved
+expected_files: [app/models.py, app/schemas.py]
+approvals: [schema_migration]
+acceptance:
+  - POST /orders accepts optional notes (max 500 chars, 422 above)
+  - responses include notes (null by default)
+  - nullable orders.notes column via migration 0003 with downgrade; schema matches models
+hidden_tests: [test_order_notes.py]

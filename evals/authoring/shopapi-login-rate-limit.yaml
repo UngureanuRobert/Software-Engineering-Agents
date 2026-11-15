@@ -1,0 +1,143 @@
+repo: shopapi
+gold:
+  - file: app/ratelimit.py
+    create: |
+      """Fixed-window rate limiting per key (e.g. per client IP)."""
+
+      from __future__ import annotations
+
+      import math
+      from dataclasses import dataclass
+      from datetime import datetime
+
+      from app import clock
+
+
+      @dataclass
+      class _Window:
+          started_at: datetime
+          count: int
+
+
+      class RateLimiter:
+          def __init__(self, limit: int, window_seconds: int) -> None:
+              self.limit = limit
+              self.window_seconds = window_seconds
+              self._windows: dict[str, _Window] = {}
+
+          def hit(self, key: str) -> int | None:
+              """Record one attempt for ``key``.
+
+              Returns None when the attempt is allowed, otherwise the whole seconds (rounded up) until it will be.
+              """
+              now = clock.now()
+              window = self._windows.get(key)
+              if window is None or (now - window.started_at).total_seconds() >= self.window_seconds:
+                  self._windows[key] = _Window(started_at=now, count=1)
+                  return None
+              if window.count >= self.limit:
+                  remaining = self.window_seconds - (now - window.started_at).total_seconds()
+                  return max(1, math.ceil(remaining))
+              window.count += 1
+              return None
+  - file: app/errors.py
+    old: |
+      class CouponRejected(AppError):
+          status_code = 400
+          code = "coupon_rejected"
+    new: |
+      class CouponRejected(AppError):
+          status_code = 400
+          code = "coupon_rejected"
+
+
+      class TooManyRequests(AppError):
+          status_code = 429
+          code = "rate_limited"
+
+          def __init__(self, message: str, *, retry_after: int) -> None:
+              super().__init__(message)
+              self.retry_after = retry_after
+  - file: app/errors.py
+    old: |2
+          async def _app_error(_request: Request, exc: AppError) -> JSONResponse:
+              return JSONResponse(
+                  status_code=exc.status_code, content={"error": {"code": exc.code, "message": exc.message}}
+              )
+    new: |2
+          async def _app_error(_request: Request, exc: AppError) -> JSONResponse:
+              headers = {"Retry-After": str(exc.retry_after)} if isinstance(exc, TooManyRequests) else None
+              return JSONResponse(
+                  status_code=exc.status_code,
+                  content={"error": {"code": exc.code, "message": exc.message}},
+                  headers=headers,
+              )
+  - file: app/main.py
+    old: |
+      from app.errors import install_error_handlers
+    new: |
+      from app.errors import install_error_handlers
+      from app.ratelimit import RateLimiter
+  - file: app/main.py
+    old: |2
+          app.state.db.create_all()
+    new: |2
+          app.state.db.create_all()
+          app.state.login_limiter = RateLimiter(limit=5, window_seconds=60)
+  - file: app/routers/auth.py
+    old: |
+      from fastapi import APIRouter, Depends, status
+    new: |
+      from fastapi import APIRouter, Depends, Request, status
+  - file: app/routers/auth.py
+    old: |
+      from app.deps import get_current_user, get_db, get_settings
+    new: |
+      from app.deps import get_current_user, get_db, get_settings
+      from app.errors import TooManyRequests
+  - file: app/routers/auth.py
+    old: |
+      def login(
+          data: LoginIn, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
+      ) -> TokenOut:
+          user = users.authenticate(db, data.email, data.password)
+    new: |
+      def login(
+          data: LoginIn,
+          request: Request,
+          db: Session = Depends(get_db),
+          settings: Settings = Depends(get_settings),
+      ) -> TokenOut:
+          client_ip = request.client.host if request.client else "unknown"
+          retry_after = request.app.state.login_limiter.hit(client_ip)
+          if retry_after is not None:
+              raise TooManyRequests("too many login attempts, try again later", retry_after=retry_after)
+          user = users.authenticate(db, data.email, data.password)
+  - file: tests/test_login_rate_limit.py
+    create: |
+      from __future__ import annotations
+
+      from fastapi.testclient import TestClient
+
+      from tests.conftest import PASSWORD
+
+
+      def login(client: TestClient, email: str, password: str = PASSWORD):
+          return client.post("/auth/login", json={"email": email, "password": password})
+
+
+      def test_five_attempts_are_allowed(client: TestClient, customer, frozen_clock) -> None:
+          for _ in range(4):
+              assert login(client, customer.email, "bad-password").status_code == 401
+          assert login(client, customer.email).status_code == 200
+
+
+      def test_sixth_attempt_is_limited(client: TestClient, customer, frozen_clock) -> None:
+          for _ in range(5):
+              login(client, customer.email, "bad-password")
+          response = login(client, customer.email)
+          assert response.status_code == 429
+          assert response.json()["error"]["code"] == "rate_limited"
+          assert response.headers["Retry-After"] == "60"
+          frozen_clock.advance(60)
+          assert login(client, customer.email).status_code == 200

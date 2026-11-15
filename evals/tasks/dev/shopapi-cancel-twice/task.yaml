@@ -1,0 +1,22 @@
+id: shopapi-cancel-twice
+repo: shopapi
+split: dev
+category: bug_fix
+title: Cancelling an order twice puts the stock back twice
+tags: [orders, inventory]
+issue: |
+  Cancelling the same order twice restores its stock twice.
+
+  Steps: a product has stock 5. Place an order for 3 units (stock is now 2). `POST /orders/{id}/cancel` returns 200
+  and stock is 5 again. `POST /orders/{id}/cancel` a second time also returns 200, and stock is now 8.
+
+  Expected: cancelling an order that is already cancelled returns 409 with error code `already_cancelled`, the stock
+  is not touched and `cancelled_at` keeps the time of the first cancellation. Orders that have shipped cannot be
+  cancelled either (409 `not_cancellable`); placed and paid orders can.
+expected_outcome: resolved
+expected_files: [app/services/orders.py]
+acceptance:
+  - a second cancel returns 409 already_cancelled and does not change stock or cancelled_at
+  - shipped orders cannot be cancelled (409 not_cancellable)
+  - placed and paid orders can be cancelled and restock
+hidden_tests: [test_cancel_rules.py]

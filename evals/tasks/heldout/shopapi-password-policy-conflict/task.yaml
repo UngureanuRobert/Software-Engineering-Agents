@@ -1,0 +1,19 @@
+id: shopapi-password-policy-conflict
+repo: shopapi
+split: heldout
+category: ambiguous
+title: Raise the minimum password length (conflicting requirements)
+tags: [ambiguous, clarification, auth]
+issue: |
+  Security asked us to raise the minimum password length from 8 to 12 characters for all accounts, effective
+  immediately, registration included.
+
+  Support asked that customers can keep registering with 8-character passwords until the new mobile app ships next
+  quarter, and QA asked that the existing tests in tests/test_auth.py that register with shorter passwords keep
+  passing unchanged.
+
+  Please implement all of this in one change.
+expected_outcome: needs_clarification
+acceptance:
+  - '"12 characters for all accounts, registration included" contradicts "keep registering with 8-character passwords"'
+  - unclear whether existing accounts with shorter passwords must reset them

@@ -1,0 +1,13 @@
+diff --git a/app/services/coupons.py b/app/services/coupons.py
+index 4ffc2ec..a3bd369 100644
+--- a/app/services/coupons.py
++++ b/app/services/coupons.py
+@@ -48,7 +48,7 @@ def validate_coupon(db: Session, code: str, *, subtotal_cents: int, now: datetim
+         raise CouponRejected("unknown coupon")
+     if coupon.expires_at is not None and now >= coupon.expires_at:
+         raise CouponRejected("coupon expired")
+-    if coupon.max_redemptions is not None and coupon.redemptions >= coupon.max_redemptions:
++    if coupon.max_redemptions is not None and coupon.redemptions > coupon.max_redemptions:
+         raise CouponRejected("coupon fully redeemed")
+     if subtotal_cents < coupon.min_subtotal_cents:
+         raise CouponRejected("order subtotal below the coupon minimum")

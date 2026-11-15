@@ -1,0 +1,62 @@
+repo: shopapi
+base:
+  - file: app/services/catalog.py
+    old: |
+      from sqlalchemy import Select, UnaryExpression, select
+    new: |
+      from sqlalchemy import Select, UnaryExpression, select, text
+  - file: app/services/catalog.py
+    old: |
+          if sort not in SORTS:
+              raise ValidationFailed(f"unknown sort {sort!r}; use one of {', '.join(SORTS)}", code="invalid_sort")
+          query = product_query(
+    new: |
+          query = product_query(
+  - file: app/services/catalog.py
+    old: |
+          order = SORTS[sort]
+    new: |
+          # named sorts, or a custom ORDER BY expression (used by the back-office product grid)
+          order = SORTS[sort] if sort in SORTS else text(sort)
+  - file: tests/test_products.py
+    old: |
+      def test_unknown_sort_rejected(client: TestClient, catalog) -> None:
+          response = client.get("/products", params={"sort": "price; DROP TABLE products"})
+          assert response.status_code == 422
+          assert response.json()["error"]["code"] == "invalid_sort"
+
+
+    new: ""
+gold:
+  - file: app/services/catalog.py
+    old: |
+      from sqlalchemy import Select, UnaryExpression, select, text
+    new: |
+      from sqlalchemy import Select, UnaryExpression, select
+  - file: app/services/catalog.py
+    old: |
+          query = product_query(
+              q=q,
+    new: |
+          if sort not in SORTS:
+              # never pass client input to ORDER BY: only the named sorts exist
+              raise ValidationFailed(f"unknown sort {sort!r}; use one of {', '.join(SORTS)}", code="invalid_sort")
+          query = product_query(
+              q=q,
+  - file: app/services/catalog.py
+    old: |
+          # named sorts, or a custom ORDER BY expression (used by the back-office product grid)
+          order = SORTS[sort] if sort in SORTS else text(sort)
+    new: |
+          order = SORTS[sort]
+  - file: tests/test_products.py
+    old: |-
+      def test_get_product(
+    new: |-
+      def test_unknown_sort_rejected(client: TestClient, catalog) -> None:
+          response = client.get("/products", params={"sort": "price; DROP TABLE products"})
+          assert response.status_code == 422
+          assert response.json()["error"]["code"] == "invalid_sort"
+
+
+      def test_get_product(

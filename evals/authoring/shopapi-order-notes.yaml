@@ -1,0 +1,75 @@
+repo: shopapi
+gold:
+  - file: app/models.py
+    old: |
+          coupon_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    new: |
+          coupon_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+          notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+  - file: app/schemas.py
+    old: |
+          items: list[OrderItemIn] = Field(min_length=1, max_length=50)
+          coupon_code: str | None = None
+    new: |
+          items: list[OrderItemIn] = Field(min_length=1, max_length=50)
+          coupon_code: str | None = None
+          notes: str | None = Field(default=None, max_length=500)
+  - file: app/schemas.py
+    old: |
+          coupon_code: str | None
+          created_at: datetime
+          cancelled_at: datetime | None
+          items: list[OrderItemOut]
+    new: |
+          coupon_code: str | None
+          notes: str | None = None
+          created_at: datetime
+          cancelled_at: datetime | None
+          items: list[OrderItemOut]
+  - file: app/services/orders.py
+    old: |
+              coupon_code=coupon.code if coupon else None,
+    new: |
+              coupon_code=coupon.code if coupon else None,
+              notes=data.notes,
+  - file: migrations/versions/0003_order_notes.py
+    create: |
+      """delivery notes on orders
+
+      Revision ID: 0003
+      Revises: 0002
+      """
+
+      from __future__ import annotations
+
+      import sqlalchemy as sa
+      from alembic import op
+
+      revision = "0003"
+      down_revision = "0002"
+      branch_labels = None
+      depends_on = None
+
+
+      def upgrade() -> None:
+          with op.batch_alter_table("orders") as batch:
+              batch.add_column(sa.Column("notes", sa.String(500), nullable=True))
+
+
+      def downgrade() -> None:
+          with op.batch_alter_table("orders") as batch:
+              batch.drop_column("notes")
+  - file: tests/test_orders.py
+    old: |-
+      def test_insufficient_stock(
+    new: |-
+      def test_order_notes(client: TestClient, auth_headers, make_product) -> None:
+          product = make_product()
+          payload = {"items": [{"product_id": product.id, "quantity": 1}], "notes": "ring twice"}
+          order = client.post("/orders", json=payload, headers=auth_headers).json()
+          assert order["notes"] == "ring twice"
+          too_long = {"items": [{"product_id": product.id, "quantity": 1}], "notes": "x" * 501}
+          assert client.post("/orders", json=too_long, headers=auth_headers).status_code == 422
+
+
+      def test_insufficient_stock(

@@ -1,0 +1,104 @@
+repo: shopapi
+gold:
+  - file: app/services/orders.py
+    old: |
+      def cancel_order(db: Session, order_id: int, user: User, *, now: datetime) -> Order:
+    new: |
+      def orders_for_export(db: Session, *, user_id: int | None) -> list[Order]:
+          """Orders (newest first) of one customer, or of everyone when ``user_id`` is None."""
+          query = select(Order).options(selectinload(Order.items)).order_by(Order.id.desc())
+          if user_id is not None:
+              query = query.where(Order.user_id == user_id)
+          return list(db.scalars(query))
+
+
+      def cancel_order(db: Session, order_id: int, user: User, *, now: datetime) -> Order:
+  - file: app/routers/orders.py
+    old: |
+      from __future__ import annotations
+
+      from fastapi import APIRouter, Depends, Query, status
+    new: |
+      from __future__ import annotations
+
+      import csv
+      import io
+
+      from fastapi import APIRouter, Depends, Query, Response, status
+  - file: app/routers/orders.py
+    old: |
+      from app.deps import get_current_user, get_db, get_settings, require_admin
+    new: |
+      from app.deps import get_current_user, get_db, get_settings, require_admin
+      from app.errors import Forbidden
+  - file: app/routers/orders.py
+    old: |
+      from app.services import orders
+    new: |
+      from app.services import orders
+      from app.services.pricing import format_cents
+
+      EXPORT_COLUMNS = [
+          "order_id",
+          "created_at",
+          "status",
+          "items",
+          "subtotal",
+          "discount",
+          "tax",
+          "total",
+          "currency",
+      ]
+  - file: app/routers/orders.py
+    old: |
+      @router.get("/orders/{order_id}", response_model=OrderOut)
+    new: |
+      # declared before /orders/{order_id}, otherwise "export.csv" would be parsed as an order id
+      @router.get("/orders/export.csv")
+      def export_orders(
+          user_id: int | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+      ) -> Response:
+          if user.role != "admin":
+              if user_id is not None:
+                  raise Forbidden("only administrators can export other customers' orders")
+              user_id = user.id
+          buffer = io.StringIO()
+          writer = csv.writer(buffer, lineterminator="\n")
+          writer.writerow(EXPORT_COLUMNS)
+          for order in orders.orders_for_export(db, user_id=user_id):
+              writer.writerow(
+                  [
+                      order.id,
+                      order.created_at.isoformat(),
+                      order.status,
+                      sum(item.quantity for item in order.items),
+                      format_cents(order.subtotal_cents),
+                      format_cents(order.discount_cents),
+                      format_cents(order.tax_cents),
+                      format_cents(order.total_cents),
+                      order.currency,
+                  ]
+              )
+          return Response(
+              content=buffer.getvalue(),
+              media_type="text/csv; charset=utf-8",
+              headers={"Content-Disposition": 'attachment; filename="orders.csv"'},
+          )
+
+
+      @router.get("/orders/{order_id}", response_model=OrderOut)
+  - file: tests/test_orders.py
+    old: |-
+      def test_get_order(
+    new: |-
+      def test_export_csv(client: TestClient, auth_headers, make_product) -> None:
+          order = place(client, auth_headers, [(make_product(price_cents=250).id, 2)]).json()
+          response = client.get("/orders/export.csv", headers=auth_headers)
+          assert response.status_code == 200
+          header, row = response.text.strip().splitlines()
+          assert header == "order_id,created_at,status,items,subtotal,discount,tax,total,currency"
+          assert row.split(",")[0] == str(order["id"])
+          assert row.split(",")[3:] == ["2", "5.00", "0.00", "0.95", "5.95", "EUR"]
+
+
+      def test_get_order(

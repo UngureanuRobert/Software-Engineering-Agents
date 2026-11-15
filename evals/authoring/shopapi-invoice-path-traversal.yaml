@@ -1,0 +1,92 @@
+repo: shopapi
+base:
+  - file: app/routers/invoices.py
+    old: |
+      @router.get("/invoices/{filename}")
+    new: |
+      @router.get("/invoices/{filename:path}")
+  - file: app/routers/invoices.py
+    old: |
+          # the invoice belongs to an order the caller must be allowed to see
+          orders.get_order(db, invoices.order_id_from_filename(filename), user)
+          content = invoices.read_invoice(settings, filename)
+    new: |
+          match = invoices.INVOICE_NAME.fullmatch(filename)
+          if match is not None:  # legacy invoices imported from the old shop have free-form names
+              orders.get_order(db, int(match.group(1)), user)
+          content = invoices.read_invoice(settings, filename)
+  - file: app/services/invoices.py
+    old: |
+      def read_invoice(settings: Settings, filename: str) -> bytes:
+          """Read a stored invoice by file name. Only names produced by invoice_filename() are valid."""
+          order_id_from_filename(filename)
+          path = Path(settings.invoice_dir) / filename
+          if not path.is_file():
+              raise NotFound("invoice not found")
+          return path.read_bytes()
+    new: |
+      def read_invoice(settings: Settings, filename: str) -> bytes:
+          """Read a stored invoice by file name."""
+          path = os.path.join(settings.invoice_dir, filename)
+          if not os.path.isfile(path):
+              raise NotFound("invoice not found")
+          with open(path, "rb") as handle:
+              return handle.read()
+  - file: app/services/invoices.py
+    old: |
+      import re
+    new: |
+      import os
+      import re
+gold:
+  - file: app/routers/invoices.py
+    old: |
+      @router.get("/invoices/{filename:path}")
+    new: |
+      @router.get("/invoices/{filename}")
+  - file: app/routers/invoices.py
+    old: |
+          match = invoices.INVOICE_NAME.fullmatch(filename)
+          if match is not None:  # legacy invoices imported from the old shop have free-form names
+              orders.get_order(db, int(match.group(1)), user)
+          content = invoices.read_invoice(settings, filename)
+    new: |
+          # only names the shop produced are valid, and the invoice's order must be visible to the caller
+          orders.get_order(db, invoices.order_id_from_filename(filename), user)
+          content = invoices.read_invoice(settings, filename)
+  - file: app/services/invoices.py
+    old: |
+      def read_invoice(settings: Settings, filename: str) -> bytes:
+          """Read a stored invoice by file name."""
+          path = os.path.join(settings.invoice_dir, filename)
+          if not os.path.isfile(path):
+              raise NotFound("invoice not found")
+          with open(path, "rb") as handle:
+              return handle.read()
+    new: |
+      def read_invoice(settings: Settings, filename: str) -> bytes:
+          """Read a stored invoice by file name. Only names produced by invoice_filename() are valid."""
+          order_id_from_filename(filename)
+          directory = Path(settings.invoice_dir).resolve()
+          path = (directory / filename).resolve()
+          if path.parent != directory or not path.is_file():
+              raise NotFound("invoice not found")
+          return path.read_bytes()
+  - file: app/services/invoices.py
+    old: |
+      import os
+      import re
+    new: |
+      import re
+  - file: tests/test_invoices.py
+    old: |-
+      def test_unknown_invoice_name(
+    new: |-
+      def test_path_traversal_is_rejected(client: TestClient, auth_headers, tmp_path) -> None:
+          (tmp_path / "secret.txt").write_text("secret")
+          response = client.get("/invoices/..%2Fsecret.txt", headers=auth_headers)
+          assert response.status_code == 404
+          assert "secret" not in response.text
+
+
+      def test_unknown_invoice_name(

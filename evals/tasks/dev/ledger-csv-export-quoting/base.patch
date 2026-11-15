@@ -1,0 +1,39 @@
+diff --git a/ledgerlib/csvio.py b/ledgerlib/csvio.py
+index 3d5aae7..8308cba 100644
+--- a/ledgerlib/csvio.py
++++ b/ledgerlib/csvio.py
+@@ -78,19 +78,20 @@ def read_transactions(text: str, *, dialect: str = "standard") -> list[Transacti
+ 
+ def write_transactions(transactions: Iterable[Transaction], *, dialect: str = "standard") -> str:
+     options = _dialect(dialect)
+-    buffer = io.StringIO()
+-    writer = csv.writer(buffer, delimiter=options["delimiter"], lineterminator="\n")
+-    writer.writerow(COLUMNS)
++    separator = options["delimiter"]
++    lines = [separator.join(COLUMNS)]
+     for t in transactions:
+-        writer.writerow(
+-            [
+-                t.id,
+-                t.booked_on.strftime(options["date_format"]),
+-                format_amount(t.amount.amount, options["decimal"]),
+-                t.amount.currency,
+-                t.description,
+-                t.counterparty,
+-                t.reference,
+-            ]
++        lines.append(
++            separator.join(
++                [
++                    t.id,
++                    t.booked_on.strftime(options["date_format"]),
++                    format_amount(t.amount.amount, options["decimal"]),
++                    t.amount.currency,
++                    t.description,
++                    t.counterparty,
++                    t.reference,
++                ]
++            )
+         )
+-    return buffer.getvalue()
++    return "\n".join(lines) + "\n"

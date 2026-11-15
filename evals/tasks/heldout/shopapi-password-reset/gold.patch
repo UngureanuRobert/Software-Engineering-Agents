@@ -1,0 +1,131 @@
+diff --git a/app/routers/auth.py b/app/routers/auth.py
+index baa9f22..1a5efac 100644
+--- a/app/routers/auth.py
++++ b/app/routers/auth.py
+@@ -1,6 +1,7 @@
+ from __future__ import annotations
+ 
+-from fastapi import APIRouter, Depends, status
++from fastapi import APIRouter, Depends, Response, status
++from pydantic import BaseModel
+ from sqlalchemy.orm import Session
+ 
+ from app import clock
+@@ -9,11 +10,20 @@ from app.deps import get_current_user, get_db, get_settings
+ from app.models import User
+ from app.schemas import LoginIn, RegisterIn, TokenOut, UserOut
+ from app.security import create_access_token
+-from app.services import users
++from app.services import password_reset, users
+ 
+ router = APIRouter(prefix="/auth", tags=["auth"])
+ 
+ 
++class ResetRequest(BaseModel):
++    email: str
++
++
++class ResetConfirm(BaseModel):
++    token: str
++    new_password: str
++
++
+ @router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+ def register(
+     data: RegisterIn, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
+@@ -36,6 +46,23 @@ def login(
+     return TokenOut(access_token=token, expires_in=settings.token_ttl_seconds)
+ 
+ 
++@router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
++def request_password_reset(
++    data: ResetRequest, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
++) -> dict[str, str]:
++    # the token goes to the mailer; the answer never reveals whether the account exists
++    password_reset.create_reset_token(db, data.email, settings=settings, now=clock.now())
++    return {"status": "accepted"}
++
++
++@router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
++def confirm_password_reset(
++    data: ResetConfirm, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
++) -> Response:
++    password_reset.reset_password(db, data.token, data.new_password, settings=settings, now=clock.now())
++    return Response(status_code=status.HTTP_204_NO_CONTENT)
++
++
+ @router.get("/me", response_model=UserOut)
+ def me(user: User = Depends(get_current_user)) -> User:
+     return user
+diff --git a/app/services/password_reset.py b/app/services/password_reset.py
+new file mode 100644
+index 0000000..ea6d21e
+--- /dev/null
++++ b/app/services/password_reset.py
+@@ -0,0 +1,66 @@
++"""Password reset tokens: signed, valid for 30 minutes, bound to the current password hash (single use)."""
++
++from __future__ import annotations
++
++import hashlib
++from datetime import datetime
++
++from sqlalchemy import select
++from sqlalchemy.orm import Session
++
++from app.config import Settings
++from app.errors import AppError
++from app.models import User
++from app.security import hash_password, sign, verify
++from app.services import audit
++from app.services.users import _check_password, normalize_email
++
++RESET_TTL_SECONDS = 30 * 60
++
++
++class InvalidToken(AppError):
++    status_code = 400
++    code = "invalid_token"
++
++
++def _fingerprint(user: User) -> str:
++    # changes whenever the password changes, which makes every older token useless
++    return hashlib.sha256(user.password_hash.encode()).hexdigest()[:24]
++
++
++def create_reset_token(db: Session, email: str, *, settings: Settings, now: datetime) -> str | None:
++    user = db.scalar(select(User).where(User.email == normalize_email(email)))
++    if user is None or not user.is_active:
++        return None
++    payload: dict[str, object] = {
++        "typ": "reset",
++        "sub": user.id,
++        "exp": int(now.timestamp()) + RESET_TTL_SECONDS,
++        "pwd": _fingerprint(user),
++    }
++    return sign(payload, settings.secret_key)
++
++
++def reset_password(db: Session, token: str, new_password: str, *, settings: Settings, now: datetime) -> User:
++    try:
++        payload = verify(token, settings.secret_key)
++    except AppError as exc:
++        raise InvalidToken("invalid or expired reset token") from exc
++    user_id = payload.get("sub")
++    expires_at = payload.get("exp")
++    if payload.get("typ") != "reset" or not isinstance(user_id, int) or not isinstance(expires_at, int):
++        raise InvalidToken("invalid or expired reset token")
++    user = db.get(User, user_id)
++    if (
++        user is None
++        or not user.is_active
++        or expires_at <= int(now.timestamp())
++        or payload.get("pwd") != _fingerprint(user)
++    ):
++        raise InvalidToken("invalid or expired reset token")
++    _check_password(new_password, settings)
++    user.password_hash = hash_password(new_password, settings.password_iterations)
++    audit.record(
++        db, actor_id=user.id, action="user.password_reset", entity="user", entity_id=user.id, now=now
++    )
++    return user

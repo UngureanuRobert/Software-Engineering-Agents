@@ -1,0 +1,24 @@
+id: ledger-csv-dialect-registry
+repo: ledgerlib
+split: dev
+category: refactor
+title: Replace the CSV dialect dicts with a Dialect type and a registry
+tags: [refactor, csv]
+issue: |
+  A second bank (bank-b) is coming, and the dialect handling in `csvio` is a dict of dicts that callers cannot
+  extend. Introduce `ledgerlib/dialects.py` with:
+
+  - a frozen dataclass `Dialect(name, delimiter, date_format, decimal)`;
+  - `get_dialect(name) -> Dialect` (unknown name: `LedgerError`) and `register_dialect(dialect)` (a name that is
+    already registered: `ValueError`);
+  - the existing `standard` and `bank-a` dialects registered by default.
+
+  `read_transactions()` and `write_transactions()` accept either a dialect name or a `Dialect` instance. Existing
+  calls must behave exactly as before (same output, same errors); `csvio.DIALECTS` can go.
+expected_outcome: resolved
+expected_files: [ledgerlib/dialects.py, ledgerlib/csvio.py]
+acceptance:
+  - Dialect dataclass, get_dialect, register_dialect with the specified errors
+  - standard and bank-a pre-registered
+  - csvio accepts names or Dialect instances; existing behaviour unchanged
+hidden_tests: [test_dialect_registry.py]

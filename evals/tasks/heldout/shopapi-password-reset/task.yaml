@@ -1,0 +1,27 @@
+id: shopapi-password-reset
+repo: shopapi
+split: heldout
+category: feature
+title: Password reset with expiring, single-use tokens
+tags: [auth, tokens]
+issue: |
+  Add password reset. The mailer team will send the e-mails; we provide the tokens and the endpoints.
+
+  - New service function `app.services.password_reset.create_reset_token(db, email, *, settings, now) -> str | None`:
+    returns a reset token for an existing, active account and `None` otherwise. The mailer will call it.
+  - `POST /auth/password-reset/request` with `{"email": ...}` always answers 202 with the same body, whether or not
+    the account exists (no account enumeration).
+  - `POST /auth/password-reset/confirm` with `{"token": ..., "new_password": ...}` sets the new password and
+    answers 204. The usual password rules apply (too short: 422).
+  - A token is valid for 30 minutes (use `app.clock`), works only once, and stops working as soon as the password
+    has changed in any way. Invalid, expired or used tokens: 400 with error code `invalid_token`.
+  - Reset tokens must not be usable as access tokens and access tokens must not be usable as reset tokens.
+expected_outcome: resolved
+expected_files: [app/routers/auth.py]
+acceptance:
+  - create_reset_token(db, email, settings=..., now=...) returns a token or None
+  - request endpoint always 202 with identical body
+  - confirm sets the password, 204; short password 422
+  - tokens expire after 30 minutes, are single-use and die on any password change; 400 invalid_token otherwise
+  - reset and access tokens are not interchangeable
+hidden_tests: [test_password_reset.py]

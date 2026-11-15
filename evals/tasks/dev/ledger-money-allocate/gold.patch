@@ -1,0 +1,59 @@
+diff --git a/ledgerlib/money.py b/ledgerlib/money.py
+index 7451c90..7fc1e55 100644
+--- a/ledgerlib/money.py
++++ b/ledgerlib/money.py
+@@ -6,7 +6,7 @@ unit when a value is presented or stored.
+ 
+ from __future__ import annotations
+ 
+-from collections.abc import Iterable
++from collections.abc import Iterable, Sequence
+ from dataclasses import dataclass
+ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+ from functools import total_ordering
+@@ -93,6 +93,29 @@ class Money:
+         quantum = get_currency(self.currency).quantum
+         return Money(self.amount.quantize(quantum, rounding=rounding), self.currency)
+ 
++    def allocate(self, ratios: Sequence[Decimal | int]) -> list[Money]:
++        """Split into parts proportional to ``ratios`` without losing a minor unit (largest remainder method).
++
++        Every part is rounded towards zero first; the remaining minor units go one by one to the parts with the
++        largest fractional remainder (ties: the earlier ratio). Negative amounts mirror the positive split.
++        """
++        weights = [to_decimal(r) for r in ratios]
++        if not weights or any(w < 0 for w in weights) or sum(weights) <= 0:
++            raise ValueError("ratios must be non-negative and have a positive sum")
++        quantum = get_currency(self.currency).quantum
++        units = self.amount / quantum
++        if units != units.to_integral_value():
++            raise InvalidAmount(f"{self.amount} {self.currency} is not a whole number of minor units")
++        sign = -1 if units < 0 else 1
++        magnitude = abs(int(units))
++        total_weight = sum(weights)
++        exact = [Decimal(magnitude) * w / total_weight for w in weights]
++        parts = [int(e) for e in exact]
++        by_remainder = sorted(range(len(parts)), key=lambda i: (-(exact[i] - parts[i]), i))
++        for i in by_remainder[: magnitude - sum(parts)]:
++            parts[i] += 1
++        return [Money(Decimal(sign * p) * quantum, self.currency) for p in parts]
++
+     def __str__(self) -> str:
+         return f"{self.rounded().amount:.{self.exponent}f} {self.currency}"
+ 
+diff --git a/tests/test_money.py b/tests/test_money.py
+index 533a3f0..8becd75 100644
+--- a/tests/test_money.py
++++ b/tests/test_money.py
+@@ -73,5 +73,11 @@ def test_currency_quantum() -> None:
+     assert get_currency("BHD").quantum == Decimal("0.001")
+ 
+ 
++def test_allocate_keeps_every_cent() -> None:
++    parts = Money.of("100.00", "EUR").allocate([1, 1, 1])
++    assert [p.amount for p in parts] == [Decimal("33.34"), Decimal("33.33"), Decimal("33.33")]
++    assert sum_money(parts, "EUR") == Money.of("100", "EUR")
++
++
+ def test_money_is_hashable() -> None:
+     assert len({Money.of("1.0", "EUR"), Money.of("1.00", "EUR"), Money.of("1", "USD")}) == 2

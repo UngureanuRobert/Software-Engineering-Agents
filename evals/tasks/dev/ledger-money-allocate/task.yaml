@@ -1,0 +1,26 @@
+id: ledger-money-allocate
+repo: ledgerlib
+split: dev
+category: feature
+title: Money.allocate() for splitting amounts without losing cents
+tags: [money, algorithms]
+issue: |
+  Finance splits payments across cost centres and keeps losing or inventing a cent. Add
+  `Money.allocate(ratios) -> list[Money]`:
+
+  - one `Money` per ratio, in the same currency, each a whole number of the currency's minor unit (cents for EUR,
+    yen for JPY, fils for BHD), summing exactly to the original amount;
+  - split proportionally to the ratios, rounding every part down (towards zero), then hand out the remaining minor
+    units one at a time to the parts with the largest fractional remainder (ties: the earlier ratio first);
+  - negative amounts are split like the positive amount with all signs flipped;
+  - ratios are non-negative integers or Decimals with a positive sum, otherwise `ValueError`;
+  - an amount that is not a whole number of minor units (e.g. €10.005) raises `InvalidAmount`.
+
+  Example: €100.00 split 1:1:1 gives €33.34, €33.33, €33.33.
+expected_outcome: resolved
+expected_files: [ledgerlib/money.py]
+acceptance:
+  - parts sum exactly to the original, in minor units of the currency
+  - largest remainder with ties to the earlier ratio
+  - negative amounts mirrored; ratio and amount validation
+hidden_tests: [test_allocate.py]

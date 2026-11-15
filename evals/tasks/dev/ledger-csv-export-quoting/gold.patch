@@ -1,0 +1,57 @@
+diff --git a/ledgerlib/csvio.py b/ledgerlib/csvio.py
+index 8308cba..29cdae5 100644
+--- a/ledgerlib/csvio.py
++++ b/ledgerlib/csvio.py
+@@ -78,20 +78,20 @@ def read_transactions(text: str, *, dialect: str = "standard") -> list[Transacti
+ 
+ def write_transactions(transactions: Iterable[Transaction], *, dialect: str = "standard") -> str:
+     options = _dialect(dialect)
+-    separator = options["delimiter"]
+-    lines = [separator.join(COLUMNS)]
++    buffer = io.StringIO()
++    # the csv module quotes fields that contain the delimiter, quotes or line breaks
++    writer = csv.writer(buffer, delimiter=options["delimiter"], lineterminator="\n")
++    writer.writerow(COLUMNS)
+     for t in transactions:
+-        lines.append(
+-            separator.join(
+-                [
+-                    t.id,
+-                    t.booked_on.strftime(options["date_format"]),
+-                    format_amount(t.amount.amount, options["decimal"]),
+-                    t.amount.currency,
+-                    t.description,
+-                    t.counterparty,
+-                    t.reference,
+-                ]
+-            )
++        writer.writerow(
++            [
++                t.id,
++                t.booked_on.strftime(options["date_format"]),
++                format_amount(t.amount.amount, options["decimal"]),
++                t.amount.currency,
++                t.description,
++                t.counterparty,
++                t.reference,
++            ]
+         )
+-    return "\n".join(lines) + "\n"
++    return buffer.getvalue()
+diff --git a/tests/test_csvio.py b/tests/test_csvio.py
+index f51511a..461f570 100644
+--- a/tests/test_csvio.py
++++ b/tests/test_csvio.py
+@@ -55,6 +55,12 @@ def test_round_trip_standard() -> None:
+     assert read_transactions(write_transactions(transactions)) == transactions
+ 
+ 
++def test_round_trip_with_delimiters_and_quotes() -> None:
++    tricky = [Transaction("T9", date(2026, 3, 2), Money.of("1", "EUR"), 'a, "b"; c\nd', "X;Y", "R,1")]
++    for dialect in ("standard", "bank-a"):
++        assert read_transactions(write_transactions(tricky, dialect=dialect), dialect=dialect) == tricky
++
++
+ def test_round_trip_bank_a() -> None:
+     transactions = read_transactions(BANK_A, dialect="bank-a")
+     text = write_transactions(transactions, dialect="bank-a")

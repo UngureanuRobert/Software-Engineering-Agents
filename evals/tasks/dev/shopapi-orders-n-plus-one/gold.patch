@@ -1,0 +1,66 @@
+diff --git a/app/services/orders.py b/app/services/orders.py
+index 1b70850..08694bc 100644
+--- a/app/services/orders.py
++++ b/app/services/orders.py
+@@ -4,7 +4,7 @@ from collections import OrderedDict
+ from datetime import datetime
+ 
+ from sqlalchemy import select
+-from sqlalchemy.orm import Session
++from sqlalchemy.orm import Session, selectinload
+ 
+ from app.config import Settings
+ from app.errors import Conflict, NotFound, ValidationFailed
+@@ -79,14 +79,20 @@ def get_order(db: Session, order_id: int, user: User) -> Order:
+ 
+ 
+ def list_orders(db: Session, user: User, params: PageParams) -> tuple[list[Order], int]:
+-    query = select(Order).where(Order.user_id == user.id).order_by(Order.id.desc())
++    # load the items of the whole page in one extra query instead of one query per order
++    query = (
++        select(Order)
++        .where(Order.user_id == user.id)
++        .options(selectinload(Order.items))
++        .order_by(Order.id.desc())
++    )
+     return paginate(db, query, params)
+ 
+ 
+ def list_all_orders(
+     db: Session, params: PageParams, *, status: str | None = None, user_id: int | None = None
+ ) -> tuple[list[Order], int]:
+-    query = select(Order).order_by(Order.id.desc())
++    query = select(Order).options(selectinload(Order.items)).order_by(Order.id.desc())
+     if status is not None:
+         if status not in STATUSES:
+             raise ValidationFailed(f"unknown status {status!r}")
+diff --git a/tests/test_orders.py b/tests/test_orders.py
+index 484ac75..3e1f3ca 100644
+--- a/tests/test_orders.py
++++ b/tests/test_orders.py
+@@ -75,6 +75,25 @@ def test_list_my_orders(client: TestClient, auth_headers, make_user, login, make
+     assert body["items"][0]["items"][0]["quantity"] == 2
+ 
+ 
++def test_listing_orders_does_not_query_per_order(client: TestClient, app, auth_headers, make_product) -> None:
++    from sqlalchemy import event
++
++    product = make_product(stock=50)
++    for _ in range(10):
++        place(client, auth_headers, [(product.id, 1)])
++    statements: list[str] = []
++
++    def count(*_args) -> None:
++        statements.append("query")
++
++    event.listen(app.state.db.engine, "before_cursor_execute", count)
++    try:
++        assert len(client.get("/orders", headers=auth_headers).json()["items"]) == 10
++    finally:
++        event.remove(app.state.db.engine, "before_cursor_execute", count)
++    assert len(statements) <= 6
++
++
+ def test_get_order(client: TestClient, auth_headers, make_product) -> None:
+     order = place(client, auth_headers, [(make_product().id, 1)]).json()
+     response = client.get(f"/orders/{order['id']}", headers=auth_headers)

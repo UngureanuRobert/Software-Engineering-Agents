@@ -1,0 +1,158 @@
+diff --git a/app/errors.py b/app/errors.py
+index af30d2f..daf216e 100644
+--- a/app/errors.py
++++ b/app/errors.py
+@@ -49,9 +49,21 @@ class CouponRejected(AppError):
+     code = "coupon_rejected"
+ 
+ 
++class TooManyRequests(AppError):
++    status_code = 429
++    code = "rate_limited"
++
++    def __init__(self, message: str, *, retry_after: int) -> None:
++        super().__init__(message)
++        self.retry_after = retry_after
++
++
+ def install_error_handlers(app: FastAPI) -> None:
+     @app.exception_handler(AppError)
+     async def _app_error(_request: Request, exc: AppError) -> JSONResponse:
++        headers = {"Retry-After": str(exc.retry_after)} if isinstance(exc, TooManyRequests) else None
+         return JSONResponse(
+-            status_code=exc.status_code, content={"error": {"code": exc.code, "message": exc.message}}
++            status_code=exc.status_code,
++            content={"error": {"code": exc.code, "message": exc.message}},
++            headers=headers,
+         )
+diff --git a/app/main.py b/app/main.py
+index 2cbeefd..07544c4 100644
+--- a/app/main.py
++++ b/app/main.py
+@@ -5,6 +5,7 @@ from fastapi import FastAPI
+ from app.config import Settings
+ from app.db import Database
+ from app.errors import install_error_handlers
++from app.ratelimit import RateLimiter
+ from app.routers import auth, coupons, health, invoices, orders, products, reports, users
+ 
+ 
+@@ -14,6 +15,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
+     app.state.settings = settings
+     app.state.db = Database(settings.database_url)
+     app.state.db.create_all()
++    app.state.login_limiter = RateLimiter(limit=5, window_seconds=60)
+ 
+     install_error_handlers(app)
+     app.include_router(health.router)
+diff --git a/app/ratelimit.py b/app/ratelimit.py
+new file mode 100644
+index 0000000..0489b64
+--- /dev/null
++++ b/app/ratelimit.py
+@@ -0,0 +1,38 @@
++"""Fixed-window rate limiting per key (e.g. per client IP)."""
++
++from __future__ import annotations
++
++import math
++from dataclasses import dataclass
++from datetime import datetime
++
++from app import clock
++
++
++@dataclass
++class _Window:
++    started_at: datetime
++    count: int
++
++
++class RateLimiter:
++    def __init__(self, limit: int, window_seconds: int) -> None:
++        self.limit = limit
++        self.window_seconds = window_seconds
++        self._windows: dict[str, _Window] = {}
++
++    def hit(self, key: str) -> int | None:
++        """Record one attempt for ``key``.
++
++        Returns None when the attempt is allowed, otherwise the whole seconds (rounded up) until it will be.
++        """
++        now = clock.now()
++        window = self._windows.get(key)
++        if window is None or (now - window.started_at).total_seconds() >= self.window_seconds:
++            self._windows[key] = _Window(started_at=now, count=1)
++            return None
++        if window.count >= self.limit:
++            remaining = self.window_seconds - (now - window.started_at).total_seconds()
++            return max(1, math.ceil(remaining))
++        window.count += 1
++        return None
+diff --git a/app/routers/auth.py b/app/routers/auth.py
+index baa9f22..16f5837 100644
+--- a/app/routers/auth.py
++++ b/app/routers/auth.py
+@@ -1,11 +1,12 @@
+ from __future__ import annotations
+ 
+-from fastapi import APIRouter, Depends, status
++from fastapi import APIRouter, Depends, Request, status
+ from sqlalchemy.orm import Session
+ 
+ from app import clock
+ from app.config import Settings
+ from app.deps import get_current_user, get_db, get_settings
++from app.errors import TooManyRequests
+ from app.models import User
+ from app.schemas import LoginIn, RegisterIn, TokenOut, UserOut
+ from app.security import create_access_token
+@@ -23,8 +24,15 @@ def register(
+ 
+ @router.post("/login", response_model=TokenOut)
+ def login(
+-    data: LoginIn, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
++    data: LoginIn,
++    request: Request,
++    db: Session = Depends(get_db),
++    settings: Settings = Depends(get_settings),
+ ) -> TokenOut:
++    client_ip = request.client.host if request.client else "unknown"
++    retry_after = request.app.state.login_limiter.hit(client_ip)
++    if retry_after is not None:
++        raise TooManyRequests("too many login attempts, try again later", retry_after=retry_after)
+     user = users.authenticate(db, data.email, data.password)
+     token = create_access_token(
+         user.id,
+diff --git a/tests/test_login_rate_limit.py b/tests/test_login_rate_limit.py
+new file mode 100644
+index 0000000..75e8ee6
+--- /dev/null
++++ b/tests/test_login_rate_limit.py
+@@ -0,0 +1,26 @@
++from __future__ import annotations
++
++from fastapi.testclient import TestClient
++
++from tests.conftest import PASSWORD
++
++
++def login(client: TestClient, email: str, password: str = PASSWORD):
++    return client.post("/auth/login", json={"email": email, "password": password})
++
++
++def test_five_attempts_are_allowed(client: TestClient, customer, frozen_clock) -> None:
++    for _ in range(4):
++        assert login(client, customer.email, "bad-password").status_code == 401
++    assert login(client, customer.email).status_code == 200
++
++
++def test_sixth_attempt_is_limited(client: TestClient, customer, frozen_clock) -> None:
++    for _ in range(5):
++        login(client, customer.email, "bad-password")
++    response = login(client, customer.email)
++    assert response.status_code == 429
++    assert response.json()["error"]["code"] == "rate_limited"
++    assert response.headers["Retry-After"] == "60"
++    frozen_clock.advance(60)
++    assert login(client, customer.email).status_code == 200

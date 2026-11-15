@@ -1,0 +1,95 @@
+diff --git a/app/models.py b/app/models.py
+index 5d7b099..9cac3bb 100644
+--- a/app/models.py
++++ b/app/models.py
+@@ -34,6 +34,7 @@ class Product(Base):
+     stock: Mapped[int] = mapped_column(Integer, default=0)
+     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+     created_at: Mapped[datetime] = mapped_column(UTCDateTime())
++    archived_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+ 
+     reviews: Mapped[list[Review]] = relationship(back_populates="product", cascade="all, delete-orphan")
+ 
+diff --git a/app/schemas.py b/app/schemas.py
+index 795e034..361474f 100644
+--- a/app/schemas.py
++++ b/app/schemas.py
+@@ -73,6 +73,7 @@ class ProductOut(ORM):
+     price_cents: int
+     stock: int
+     is_active: bool
++    archived_at: datetime | None = None
+ 
+ 
+ class ReviewIn(BaseModel):
+diff --git a/app/services/catalog.py b/app/services/catalog.py
+index f39923f..4eed155 100644
+--- a/app/services/catalog.py
++++ b/app/services/catalog.py
+@@ -94,6 +94,10 @@ def update_product(
+     changes = data.model_dump(exclude_unset=True)
+     for field, value in changes.items():
+         setattr(product, field, value)
++    if changes.get("is_active") is True:
++        product.archived_at = None
++    elif changes.get("is_active") is False and product.archived_at is None:
++        product.archived_at = now
+     audit.record(
+         db,
+         actor_id=actor.id,
+@@ -108,6 +112,7 @@ def update_product(
+ 
+ def archive_product(db: Session, product: Product, *, actor: User, now: datetime) -> None:
+     product.is_active = False
++    product.archived_at = now
+     audit.record(
+         db, actor_id=actor.id, action="product.archived", entity="product", entity_id=product.id, now=now
+     )
+diff --git a/migrations/versions/0003_product_archived_at.py b/migrations/versions/0003_product_archived_at.py
+new file mode 100644
+index 0000000..841a6dc
+--- /dev/null
++++ b/migrations/versions/0003_product_archived_at.py
+@@ -0,0 +1,25 @@
++"""when a product was archived
++
++Revision ID: 0003
++Revises: 0002
++"""
++
++from __future__ import annotations
++
++import sqlalchemy as sa
++from alembic import op
++
++revision = "0003"
++down_revision = "0002"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    with op.batch_alter_table("products") as batch:
++        batch.add_column(sa.Column("archived_at", sa.DateTime(), nullable=True))
++
++
++def downgrade() -> None:
++    with op.batch_alter_table("products") as batch:
++        batch.drop_column("archived_at")
+diff --git a/tests/test_products.py b/tests/test_products.py
+index 24895f9..980ee68 100644
+--- a/tests/test_products.py
++++ b/tests/test_products.py
+@@ -112,6 +112,12 @@ def test_archive_product(client: TestClient, admin_headers, catalog) -> None:
+     assert client.get("/products").json()["total"] == 3
+ 
+ 
++def test_archive_records_the_date(client: TestClient, admin_headers, catalog, frozen_clock) -> None:
++    client.delete(f"/products/{catalog[0].id}", headers=admin_headers)
++    body = client.patch(f"/products/{catalog[0].id}", json={}, headers=admin_headers).json()
++    assert body["archived_at"] is not None
++
++
+ def test_reviews(client: TestClient, auth_headers, catalog) -> None:
+     product_id = catalog[0].id
+     response = client.post(

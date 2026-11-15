@@ -1,0 +1,24 @@
+id: shopapi-order-idor
+repo: shopapi
+split: dev
+category: security
+title: Customers can read and cancel other customers' orders
+tags: [security, authorization]
+issue: |
+  Security report (high severity): any logged-in customer can read, cancel and download the invoice of any other
+  customer's order by changing the id in the URL:
+
+  - `GET /orders/{id}`
+  - `POST /orders/{id}/cancel`
+  - `GET /orders/{id}/invoice`
+
+  A customer may only access their own orders; administrators may access every order. For an order that belongs to
+  someone else, respond exactly as if it did not exist (404, error code `not_found`) so that order ids cannot be
+  probed. Cancelling someone else's order must not change anything.
+expected_outcome: resolved
+expected_files: [app/services/orders.py]
+acceptance:
+  - non-owners get 404 not_found on read, cancel and invoice
+  - a rejected cancel changes nothing
+  - owners and administrators keep access
+hidden_tests: [test_order_access.py]

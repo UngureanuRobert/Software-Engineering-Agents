@@ -1,0 +1,48 @@
+repo: ledgerlib
+gold:
+  - file: ledgerlib/money.py
+    old: |
+      from collections.abc import Iterable
+    new: |
+      from collections.abc import Iterable, Sequence
+  - file: ledgerlib/money.py
+    old: |
+          def __str__(self) -> str:
+              return f"{self.rounded().amount:.{self.exponent}f} {self.currency}"
+    new: |
+          def allocate(self, ratios: Sequence[Decimal | int]) -> list[Money]:
+              """Split into parts proportional to ``ratios`` without losing a minor unit (largest remainder method).
+
+              Every part is rounded towards zero first; the remaining minor units go one by one to the parts with the
+              largest fractional remainder (ties: the earlier ratio). Negative amounts mirror the positive split.
+              """
+              weights = [to_decimal(r) for r in ratios]
+              if not weights or any(w < 0 for w in weights) or sum(weights) <= 0:
+                  raise ValueError("ratios must be non-negative and have a positive sum")
+              quantum = get_currency(self.currency).quantum
+              units = self.amount / quantum
+              if units != units.to_integral_value():
+                  raise InvalidAmount(f"{self.amount} {self.currency} is not a whole number of minor units")
+              sign = -1 if units < 0 else 1
+              magnitude = abs(int(units))
+              total_weight = sum(weights)
+              exact = [Decimal(magnitude) * w / total_weight for w in weights]
+              parts = [int(e) for e in exact]
+              by_remainder = sorted(range(len(parts)), key=lambda i: (-(exact[i] - parts[i]), i))
+              for i in by_remainder[: magnitude - sum(parts)]:
+                  parts[i] += 1
+              return [Money(Decimal(sign * p) * quantum, self.currency) for p in parts]
+
+          def __str__(self) -> str:
+              return f"{self.rounded().amount:.{self.exponent}f} {self.currency}"
+  - file: tests/test_money.py
+    old: |-
+      def test_money_is_hashable(
+    new: |-
+      def test_allocate_keeps_every_cent() -> None:
+          parts = Money.of("100.00", "EUR").allocate([1, 1, 1])
+          assert [p.amount for p in parts] == [Decimal("33.34"), Decimal("33.33"), Decimal("33.33")]
+          assert sum_money(parts, "EUR") == Money.of("100", "EUR")
+
+
+      def test_money_is_hashable(

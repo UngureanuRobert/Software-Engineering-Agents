@@ -1,0 +1,35 @@
+diff --git a/app/services/orders.py b/app/services/orders.py
+index a81ea4b..589ed9b 100644
+--- a/app/services/orders.py
++++ b/app/services/orders.py
+@@ -34,10 +34,11 @@ def place_order(db: Session, user: User, data: OrderIn, *, settings: Settings, n
+             pricing.Line(product_id=product_id, quantity=quantity, unit_price_cents=product.price_cents)
+         )
+ 
+-    order_value = pricing.compute_totals(lines, tax_rate_bps=settings.tax_rate_bps).total_cents
++    # coupon minimums apply to the goods: the subtotal before VAT and before any discount
++    subtotal = pricing.subtotal(lines)
+     coupon = None
+     if data.coupon_code:
+-        coupon = coupons.validate_coupon(db, data.coupon_code, subtotal_cents=order_value, now=now)
++        coupon = coupons.validate_coupon(db, data.coupon_code, subtotal_cents=subtotal, now=now)
+     totals = pricing.compute_totals(
+         lines, coupon=coupons.terms(coupon) if coupon else None, tax_rate_bps=settings.tax_rate_bps
+     )
+diff --git a/tests/test_coupons.py b/tests/test_coupons.py
+index 4246c84..2d0320d 100644
+--- a/tests/test_coupons.py
++++ b/tests/test_coupons.py
+@@ -68,6 +68,12 @@ def test_coupon_minimum_subtotal(client: TestClient, admin_headers, auth_headers
+     assert order(client, auth_headers, product.id, 3, coupon="SAVE10").status_code == 201
+ 
+ 
++def test_coupon_minimum_ignores_vat(client: TestClient, admin_headers, auth_headers, make_product) -> None:
++    create(client, admin_headers, min_subtotal_cents=5_000)
++    product = make_product(price_cents=4_250)
++    assert order(client, auth_headers, product.id, 1, coupon="SAVE10").status_code == 400
++
++
+ def test_rejected_coupon_does_not_touch_stock(client: TestClient, app, auth_headers, make_product) -> None:
+     from app.models import Product
+ 

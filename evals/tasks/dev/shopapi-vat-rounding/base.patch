@@ -1,0 +1,34 @@
+diff --git a/app/services/pricing.py b/app/services/pricing.py
+index 5d08ad4..4338045 100644
+--- a/app/services/pricing.py
++++ b/app/services/pricing.py
+@@ -60,7 +60,8 @@ def compute_totals(lines: Iterable[Line], *, coupon: CouponTerms | None = None,
+     sub = subtotal(lines)
+     discount = discount_for(coupon, sub)
+     taxable = sub - discount
+-    tax = tax_for(taxable, tax_rate_bps)
++    share = taxable / sub if sub else 0
++    tax = sum(round(line.total_cents * share * tax_rate_bps / 10_000) for line in lines)
+     return Totals(subtotal_cents=sub, discount_cents=discount, tax_cents=tax, total_cents=taxable + tax)
+ 
+ 
+diff --git a/tests/test_pricing.py b/tests/test_pricing.py
+index 7d3eaee..50f8709 100644
+--- a/tests/test_pricing.py
++++ b/tests/test_pricing.py
+@@ -6,11 +6,11 @@ from app.services.pricing import CouponTerms, Line, compute_totals, discount_for
+ 
+ 
+ def test_totals_without_coupon() -> None:
+-    totals = compute_totals([Line(1, 2, 1_000), Line(2, 1, 550)], tax_rate_bps=1_900)
+-    assert totals.subtotal_cents == 2_550
++    totals = compute_totals([Line(1, 2, 1_000), Line(2, 1, 500)], tax_rate_bps=1_900)
++    assert totals.subtotal_cents == 2_500
+     assert totals.discount_cents == 0
+-    assert totals.tax_cents == 485  # 484.5 rounds half-up
+-    assert totals.total_cents == 3_035
++    assert totals.tax_cents == 475
++    assert totals.total_cents == 2_975
+ 
+ 
+ def test_percent_coupon() -> None:

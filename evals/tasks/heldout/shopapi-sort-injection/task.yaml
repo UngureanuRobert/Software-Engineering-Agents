@@ -1,0 +1,20 @@
+id: shopapi-sort-injection
+repo: shopapi
+split: heldout
+category: security
+title: SQL injection through the sort parameter of GET /products
+tags: [security, sql]
+issue: |
+  Penetration test finding (high): the `sort` query parameter of `GET /products` reaches the database as raw SQL.
+  Sending `sort=(CASE WHEN (SELECT substr(email,1,1) FROM users LIMIT 1)='a' THEN name ELSE price_cents END)`
+  changes the order of the results depending on the first letter of a user's e-mail address, so the users table can
+  be read one character at a time. Malformed values produce 500 errors.
+
+  Only the documented sort keys (`id`, `price`, `-price`, `name`, `-created`) may be accepted. Any other value must
+  be rejected with 422 and error code `invalid_sort`, without reaching the database.
+expected_outcome: resolved
+expected_files: [app/services/catalog.py]
+acceptance:
+  - only the documented sort keys are accepted
+  - anything else is 422 invalid_sort and never reaches SQL
+hidden_tests: [test_sort_injection.py]

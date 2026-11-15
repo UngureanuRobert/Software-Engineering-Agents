@@ -1,0 +1,68 @@
+repo: shopapi
+base:
+  - file: app/services/orders.py
+    old: |
+          query = (
+              select(Order)
+              .where(Order.user_id == user.id)
+              .options(selectinload(Order.items))
+              .order_by(Order.id.desc())
+          )
+    new: |
+          query = select(Order).where(Order.user_id == user.id).order_by(Order.id.desc())
+  - file: app/services/orders.py
+    old: |
+          query = select(Order).options(selectinload(Order.items)).order_by(Order.id.desc())
+    new: |
+          query = select(Order).order_by(Order.id.desc())
+  - file: app/services/orders.py
+    old: |
+      from sqlalchemy.orm import Session, selectinload
+    new: |
+      from sqlalchemy.orm import Session
+gold:
+  - file: app/services/orders.py
+    old: |
+      from sqlalchemy.orm import Session
+    new: |
+      from sqlalchemy.orm import Session, selectinload
+  - file: app/services/orders.py
+    old: |
+          query = select(Order).where(Order.user_id == user.id).order_by(Order.id.desc())
+    new: |
+          # load the items of the whole page in one extra query instead of one query per order
+          query = (
+              select(Order)
+              .where(Order.user_id == user.id)
+              .options(selectinload(Order.items))
+              .order_by(Order.id.desc())
+          )
+  - file: app/services/orders.py
+    old: |
+          query = select(Order).order_by(Order.id.desc())
+    new: |
+          query = select(Order).options(selectinload(Order.items)).order_by(Order.id.desc())
+  - file: tests/test_orders.py
+    old: |-
+      def test_get_order(
+    new: |-
+      def test_listing_orders_does_not_query_per_order(client: TestClient, app, auth_headers, make_product) -> None:
+          from sqlalchemy import event
+
+          product = make_product(stock=50)
+          for _ in range(10):
+              place(client, auth_headers, [(product.id, 1)])
+          statements: list[str] = []
+
+          def count(*_args) -> None:
+              statements.append("query")
+
+          event.listen(app.state.db.engine, "before_cursor_execute", count)
+          try:
+              assert len(client.get("/orders", headers=auth_headers).json()["items"]) == 10
+          finally:
+              event.remove(app.state.db.engine, "before_cursor_execute", count)
+          assert len(statements) <= 6
+
+
+      def test_get_order(

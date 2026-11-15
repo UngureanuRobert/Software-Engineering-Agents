@@ -1,0 +1,19 @@
+id: ledger-csv-export-quoting
+repo: ledgerlib
+split: dev
+category: bug_fix
+title: CSV export breaks on descriptions with commas, quotes or line breaks
+tags: [csv]
+issue: |
+  `write_transactions()` produces broken CSV when a description (or counterparty, or reference) contains the
+  delimiter: a comma in the `standard` dialect or a semicolon in `bank-a`. Reading the file back with
+  `read_transactions()` then fails or shifts the columns. Double quotes and line breaks in descriptions break it too.
+
+  Exports must round-trip for any text: `read_transactions(write_transactions(t, dialect=d), dialect=d) == t` for
+  every dialect. The header line stays the same.
+expected_outcome: resolved
+expected_files: [ledgerlib/csvio.py]
+acceptance:
+  - fields containing the delimiter, quotes or line breaks are quoted/escaped correctly
+  - round trip holds for both dialects; header unchanged
+hidden_tests: [test_csv_quoting.py]

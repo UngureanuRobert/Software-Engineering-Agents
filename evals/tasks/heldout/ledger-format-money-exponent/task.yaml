@@ -1,0 +1,17 @@
+id: ledger-format-money-exponent
+repo: ledgerlib
+split: heldout
+category: bug_fix
+title: format_money shows yen with cents and dinar with two decimals
+tags: [money, formatting]
+issue: |
+  Reports show `¥1,234.50` for a yen amount and `BD 1.23` for a Bahraini dinar amount of 1.2345. Yen have no minor
+  unit and the dinar has three decimals: those must be `¥1,235` and `BD 1.235` (amounts rounded half-up to the
+  currency's minor unit, as before). Euro and dollar amounts keep two decimals. This affects every report that
+  formats money.
+expected_outcome: resolved
+expected_files: [ledgerlib/formatting.py]
+acceptance:
+  - format_money uses the currency's exponent (0 for JPY, 3 for BHD, 2 for EUR/USD)
+  - rounding half-up as before; both symbol and code styles
+hidden_tests: [test_money_exponents.py]

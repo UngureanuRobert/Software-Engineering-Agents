@@ -1,0 +1,91 @@
+repo: ledgerlib
+base:
+  - file: ledgerlib/csvio.py
+    old: |
+          options = _dialect(dialect)
+          buffer = io.StringIO()
+          writer = csv.writer(buffer, delimiter=options["delimiter"], lineterminator="\n")
+          writer.writerow(COLUMNS)
+          for t in transactions:
+              writer.writerow(
+                  [
+                      t.id,
+                      t.booked_on.strftime(options["date_format"]),
+                      format_amount(t.amount.amount, options["decimal"]),
+                      t.amount.currency,
+                      t.description,
+                      t.counterparty,
+                      t.reference,
+                  ]
+              )
+          return buffer.getvalue()
+    new: |
+          options = _dialect(dialect)
+          separator = options["delimiter"]
+          lines = [separator.join(COLUMNS)]
+          for t in transactions:
+              lines.append(
+                  separator.join(
+                      [
+                          t.id,
+                          t.booked_on.strftime(options["date_format"]),
+                          format_amount(t.amount.amount, options["decimal"]),
+                          t.amount.currency,
+                          t.description,
+                          t.counterparty,
+                          t.reference,
+                      ]
+                  )
+              )
+          return "\n".join(lines) + "\n"
+gold:
+  - file: ledgerlib/csvio.py
+    old: |
+          options = _dialect(dialect)
+          separator = options["delimiter"]
+          lines = [separator.join(COLUMNS)]
+          for t in transactions:
+              lines.append(
+                  separator.join(
+                      [
+                          t.id,
+                          t.booked_on.strftime(options["date_format"]),
+                          format_amount(t.amount.amount, options["decimal"]),
+                          t.amount.currency,
+                          t.description,
+                          t.counterparty,
+                          t.reference,
+                      ]
+                  )
+              )
+          return "\n".join(lines) + "\n"
+    new: |
+          options = _dialect(dialect)
+          buffer = io.StringIO()
+          # the csv module quotes fields that contain the delimiter, quotes or line breaks
+          writer = csv.writer(buffer, delimiter=options["delimiter"], lineterminator="\n")
+          writer.writerow(COLUMNS)
+          for t in transactions:
+              writer.writerow(
+                  [
+                      t.id,
+                      t.booked_on.strftime(options["date_format"]),
+                      format_amount(t.amount.amount, options["decimal"]),
+                      t.amount.currency,
+                      t.description,
+                      t.counterparty,
+                      t.reference,
+                  ]
+              )
+          return buffer.getvalue()
+  - file: tests/test_csvio.py
+    old: |-
+      def test_round_trip_bank_a(
+    new: |-
+      def test_round_trip_with_delimiters_and_quotes() -> None:
+          tricky = [Transaction("T9", date(2026, 3, 2), Money.of("1", "EUR"), 'a, "b"; c\nd', "X;Y", "R,1")]
+          for dialect in ("standard", "bank-a"):
+              assert read_transactions(write_transactions(tricky, dialect=dialect), dialect=dialect) == tricky
+
+
+      def test_round_trip_bank_a(

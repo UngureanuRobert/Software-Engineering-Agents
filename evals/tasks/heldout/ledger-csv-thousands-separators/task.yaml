@@ -1,0 +1,23 @@
+id: ledger-csv-thousands-separators
+repo: ledgerlib
+split: heldout
+category: bug_fix
+title: CSV import fails on amounts with thousands separators
+tags: [csv, parsing]
+issue: |
+  Importing statements fails as soon as an amount is larger than 999:
+
+  - bank-a exports amounts like `1.234,56` and `-12.345,00` (dot groups, comma decimals): `read_transactions()`
+    raises a ParseError;
+  - exports from the accounting tool (standard dialect) contain quoted amounts like `"1,234.56"`.
+
+  `read_transactions()` must accept thousands separators in both dialects — the group separator is the other one of
+  `.` and `,` — as long as the grouping is well formed (groups of three digits). Plain amounts keep working.
+  Malformed amounts such as `1,23,4.5` or `12.34.56` (standard) and `1.23,4` (bank-a) are rejected with a
+  `ParseError` that reports the line number, as for any other bad amount.
+expected_outcome: resolved
+expected_files: [ledgerlib/csvio.py]
+acceptance:
+  - grouped amounts parse in both dialects; plain amounts unchanged
+  - malformed grouping raises ParseError with the line number
+hidden_tests: [test_thousands_separators.py]

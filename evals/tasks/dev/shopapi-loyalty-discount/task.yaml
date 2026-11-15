@@ -1,0 +1,18 @@
+id: shopapi-loyalty-discount
+repo: shopapi
+split: dev
+category: ambiguous
+title: Loyalty discount for returning customers
+tags: [ambiguous, clarification]
+issue: |
+  Marketing wants a loyalty discount for returning customers on their next orders.
+
+  It should be 10% or maybe 15% (Anna will confirm), and only for orders above the threshold we discussed in the
+  meeting last Tuesday. It should probably stack with coupons, or maybe not, whatever is simpler. Please get it into
+  this sprint.
+expected_outcome: needs_clarification
+acceptance:
+  - the discount percentage is undecided (10% or 15%)
+  - the order threshold is not specified anywhere
+  - 'what counts as a returning customer is not defined (one previous order? paid? not cancelled?)'
+  - stacking with coupons is undecided

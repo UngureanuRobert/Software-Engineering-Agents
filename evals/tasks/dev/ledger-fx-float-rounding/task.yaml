@@ -1,0 +1,20 @@
+id: ledger-fx-float-rounding
+repo: ledgerlib
+split: dev
+category: bug_fix
+title: convert() rounds some amounts the wrong way
+tags: [money, fx, floats]
+issue: |
+  `convert()` gives wrong results for some amounts. Converting €2.675 to USD at a rate of 1.0000 returns 2.67 USD,
+  but the treasury rule (round half-even to the target currency's minor unit) says 2.68 USD. Converting €108.50 to
+  USD at 1.0000 also returns an amount with one decimal (`Decimal("108.5")`) instead of 108.50.
+
+  It looks like the conversion goes through floats. CONTRIBUTING.md is clear that amounts and rates are never floats.
+  Fix `convert()` so results are exact and quantized to the target currency's minor unit, and add regression tests.
+expected_outcome: resolved
+expected_files: [ledgerlib/fx.py]
+acceptance:
+  - conversion uses Decimal arithmetic only
+  - result rounded half-even and quantized to the target currency's exponent (0 for JPY, 3 for BHD)
+  - regression tests added
+hidden_tests: [test_fx_rounding.py]

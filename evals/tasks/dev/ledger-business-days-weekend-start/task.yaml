@@ -1,0 +1,20 @@
+id: ledger-business-days-weekend-start
+repo: ledgerlib
+split: dev
+category: bug_fix
+title: add_business_days counts one day too many when starting on a weekend or holiday
+tags: [dates]
+issue: |
+  Payment terms of "1 business day" for invoices booked on a Saturday end up on Tuesday instead of Monday:
+
+      add_business_days(date(2026, 3, 7), 1, "DE")   # Saturday -> returns 2026-03-10, expected 2026-03-09
+
+  The docstring says the start date itself is never counted, so the first business day after a Saturday is the
+  Monday. Holidays have the same problem: one business day after Christmas Day 2026 (Friday 25 December, a holiday)
+  should be Monday 28 December. Starting on a business day works fine and must keep working, in both directions.
+expected_outcome: resolved
+expected_files: [ledgerlib/businessdays.py]
+acceptance:
+  - the start day is never counted, whether it is a business day or not
+  - weekend and holiday starts give the right result; business-day starts and negative values unchanged
+hidden_tests: [test_business_day_starts.py]

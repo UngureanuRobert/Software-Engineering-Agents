@@ -1,0 +1,26 @@
+id: shopapi-orders-csv-export
+repo: shopapi
+split: dev
+category: feature
+title: Export orders as CSV
+tags: [orders, csv]
+issue: |
+  Customers and the accounting team need a CSV export of orders. Add `GET /orders/export.csv`:
+
+  - customers get their own orders; administrators get all orders, or only one customer's with `?user_id=<id>`
+    (a customer passing `user_id` gets 403, error code `forbidden`);
+  - newest order first, one row per order, header
+    `order_id,created_at,status,items,subtotal,discount,tax,total,currency`;
+  - `created_at` in ISO 8601 with the UTC offset, `items` is the total quantity of the order, money columns are
+    decimal strings with two decimals (`12.34`), cancelled orders are included with their status;
+  - `Content-Type: text/csv; charset=utf-8` and `Content-Disposition: attachment; filename="orders.csv"`.
+
+  The existing order endpoints must keep working.
+expected_outcome: resolved
+expected_files: [app/routers/orders.py]
+acceptance:
+  - own orders for customers, all (or filtered by user_id) for admins, 403 for customers using user_id
+  - newest first, exact header, ISO 8601 created_at, total quantity, 2-decimal money strings
+  - text/csv content type and attachment disposition
+  - existing order endpoints unchanged (route order)
+hidden_tests: [test_orders_export.py]

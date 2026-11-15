@@ -1,0 +1,17 @@
+diff --git a/app/services/orders.py b/app/services/orders.py
+index fa6104a..a81ea4b 100644
+--- a/app/services/orders.py
++++ b/app/services/orders.py
+@@ -34,10 +34,10 @@ def place_order(db: Session, user: User, data: OrderIn, *, settings: Settings, n
+             pricing.Line(product_id=product_id, quantity=quantity, unit_price_cents=product.price_cents)
+         )
+ 
+-    subtotal = pricing.subtotal(lines)
++    order_value = pricing.compute_totals(lines, tax_rate_bps=settings.tax_rate_bps).total_cents
+     coupon = None
+     if data.coupon_code:
+-        coupon = coupons.validate_coupon(db, data.coupon_code, subtotal_cents=subtotal, now=now)
++        coupon = coupons.validate_coupon(db, data.coupon_code, subtotal_cents=order_value, now=now)
+     totals = pricing.compute_totals(
+         lines, coupon=coupons.terms(coupon) if coupon else None, tax_rate_bps=settings.tax_rate_bps
+     )

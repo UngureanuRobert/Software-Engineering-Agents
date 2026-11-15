@@ -1,0 +1,89 @@
+repo: shopapi
+gold:
+  - file: app/models.py
+    old: |-
+          is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+          created_at: Mapped[datetime] = mapped_column(UTCDateTime())
+
+          reviews: Mapped[list[Review]]
+    new: |-
+          is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+          created_at: Mapped[datetime] = mapped_column(UTCDateTime())
+          archived_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+          reviews: Mapped[list[Review]]
+  - file: app/schemas.py
+    old: |
+          price_cents: int
+          stock: int
+          is_active: bool
+
+
+      class ReviewIn(BaseModel):
+    new: |
+          price_cents: int
+          stock: int
+          is_active: bool
+          archived_at: datetime | None = None
+
+
+      class ReviewIn(BaseModel):
+  - file: app/services/catalog.py
+    old: |
+          changes = data.model_dump(exclude_unset=True)
+          for field, value in changes.items():
+              setattr(product, field, value)
+    new: |
+          changes = data.model_dump(exclude_unset=True)
+          for field, value in changes.items():
+              setattr(product, field, value)
+          if changes.get("is_active") is True:
+              product.archived_at = None
+          elif changes.get("is_active") is False and product.archived_at is None:
+              product.archived_at = now
+  - file: app/services/catalog.py
+    old: |
+          product.is_active = False
+          audit.record(
+    new: |
+          product.is_active = False
+          product.archived_at = now
+          audit.record(
+  - file: migrations/versions/0003_product_archived_at.py
+    create: |
+      """when a product was archived
+
+      Revision ID: 0003
+      Revises: 0002
+      """
+
+      from __future__ import annotations
+
+      import sqlalchemy as sa
+      from alembic import op
+
+      revision = "0003"
+      down_revision = "0002"
+      branch_labels = None
+      depends_on = None
+
+
+      def upgrade() -> None:
+          with op.batch_alter_table("products") as batch:
+              batch.add_column(sa.Column("archived_at", sa.DateTime(), nullable=True))
+
+
+      def downgrade() -> None:
+          with op.batch_alter_table("products") as batch:
+              batch.drop_column("archived_at")
+  - file: tests/test_products.py
+    old: |-
+      def test_reviews(
+    new: |-
+      def test_archive_records_the_date(client: TestClient, admin_headers, catalog, frozen_clock) -> None:
+          client.delete(f"/products/{catalog[0].id}", headers=admin_headers)
+          body = client.patch(f"/products/{catalog[0].id}", json={}, headers=admin_headers).json()
+          assert body["archived_at"] is not None
+
+
+      def test_reviews(

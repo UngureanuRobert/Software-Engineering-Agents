@@ -1,0 +1,24 @@
+repo: ledgerlib
+base:
+  - file: ledgerlib/tax.py
+    old: |
+              return region.upper() in self.exemption_regions
+    new: |
+              return region in self.exemption_regions
+gold:
+  - file: ledgerlib/tax.py
+    old: |
+              return region in self.exemption_regions
+    new: |
+              return region.strip().upper() in self.exemption_regions
+  - file: tests/test_tax.py
+    old: |-
+      def test_custom_table(
+    new: |-
+      def test_exemption_ignores_region_case() -> None:
+          table = default_tax_table()
+          assert table.allows_exemption("de")
+          assert table.effective_rate("de", "standard", exempt=True) == 0
+
+
+      def test_custom_table(

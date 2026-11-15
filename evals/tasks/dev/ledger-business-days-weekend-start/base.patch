@@ -1,0 +1,13 @@
+diff --git a/ledgerlib/businessdays.py b/ledgerlib/businessdays.py
+index f318398..2b39b60 100644
+--- a/ledgerlib/businessdays.py
++++ b/ledgerlib/businessdays.py
+@@ -40,7 +40,7 @@ def add_business_days(start: date, days: int, region: str) -> date:
+         return next_business_day(start, region)
+     step = timedelta(days=1 if days > 0 else -1)
+     remaining = abs(days)
+-    current = start
++    current = next_business_day(start, region) if days > 0 else start
+     while remaining:
+         current += step
+         if is_business_day(current, region):

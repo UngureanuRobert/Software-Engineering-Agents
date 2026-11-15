@@ -1,0 +1,24 @@
+diff --git a/ledgerlib/formatting.py b/ledgerlib/formatting.py
+index 03e74b5..7cb501c 100644
+--- a/ledgerlib/formatting.py
++++ b/ledgerlib/formatting.py
+@@ -11,7 +11,8 @@ from ledgerlib.money import Money
+ 
+ def format_money(money: Money, *, symbol: bool = True) -> str:
+     """``format_money(Money.of("-1234.5", "EUR"))`` -> ``"-€1,234.50"``."""
+-    return ledgerfmt.money(money.amount, money.currency, symbol=symbol, decimals=2)
++    # the currency's minor unit: 0 decimals for JPY, 3 for BHD, 2 for most others
++    return ledgerfmt.money(money.amount, money.currency, symbol=symbol, decimals=money.exponent)
+ 
+ 
+ def render_table(rows: Sequence[Sequence[object]], headers: Sequence[str], align: Sequence[str] | None = None) -> str:
+diff --git a/tests/test_reports.py b/tests/test_reports.py
+index 650b736..91c88c1 100644
+--- a/tests/test_reports.py
++++ b/tests/test_reports.py
+@@ -68,3 +68,5 @@ def test_render_monthly_summary() -> None:
+ 
+ def test_format_money() -> None:
+     assert format_money(Money.of("-1234.5", "EUR")) == "-€1,234.50"
++    assert format_money(Money.of("1234.5", "JPY")) == "¥1,235"
++    assert format_money(Money.of("1.2345", "BHD"), symbol=False) == "BHD 1.235"

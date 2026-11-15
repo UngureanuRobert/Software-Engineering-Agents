@@ -1,0 +1,36 @@
+diff --git a/app/services/orders.py b/app/services/orders.py
+index c23d4fd..fa6104a 100644
+--- a/app/services/orders.py
++++ b/app/services/orders.py
+@@ -103,7 +103,9 @@ def list_all_orders(
+ 
+ def cancel_order(db: Session, order_id: int, user: User, *, now: datetime) -> Order:
+     order = get_order(db, order_id, user)
+-    if order.status == "shipped":
++    if order.status == "cancelled":
++        raise Conflict("order already cancelled", code="already_cancelled")
++    if order.status not in CANCELLABLE:
+         raise Conflict(f"a {order.status} order cannot be cancelled", code="not_cancellable")
+     for item in order.items:
+         inventory.release(item.product, item.quantity)
+diff --git a/tests/test_orders.py b/tests/test_orders.py
+index 14c7b4b..f632a88 100644
+--- a/tests/test_orders.py
++++ b/tests/test_orders.py
+@@ -107,6 +107,16 @@ def test_cancel_restocks(client: TestClient, app, auth_headers, make_product) ->
+ 
+ 
+ 
++def test_cancel_twice_is_rejected(client: TestClient, app, auth_headers, make_product) -> None:
++    product = make_product(stock=5)
++    order = place(client, auth_headers, [(product.id, 3)]).json()
++    client.post(f"/orders/{order['id']}/cancel", headers=auth_headers)
++    again = client.post(f"/orders/{order['id']}/cancel", headers=auth_headers)
++    assert again.status_code == 409
++    assert again.json()["error"]["code"] == "already_cancelled"
++    assert stock_of(app, product.id) == 5
++
++
+ def test_status_transitions(client: TestClient, auth_headers, admin_headers, make_product) -> None:
+     order = place(client, auth_headers, [(make_product().id, 1)]).json()
+     url = f"/admin/orders/{order['id']}/status"

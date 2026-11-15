@@ -1,0 +1,23 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+node_modules/
+dashboard/dist/
+*.egg-info/
+.coverage
+htmlcov/
+.terraform/
+*.tfstate
+*.tfstate.*
+.DS_Store
+*.tsbuildinfo
+*.db
+
+# runtime state: git store, workspaces, artifacts, benchmark run output
+.agents/
+evals/reports/runs/
+targets/wheelhouse/dist/

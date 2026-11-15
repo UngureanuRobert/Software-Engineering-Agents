@@ -1,0 +1,49 @@
+repo: ledgerlib
+gold:
+  - file: requirements.txt
+    old: |
+      ledgerfmt==1.4.0
+    new: |
+      ledgerfmt==2.0.0
+  - file: pyproject.toml
+    old: |
+      dependencies = ["ledgerfmt>=1.4,<2"]
+    new: |
+      dependencies = ["ledgerfmt>=2.0,<3"]
+  - file: ledgerlib/formatting.py
+    old: |
+      def format_money(money: Money, *, symbol: bool = True) -> str:
+          """``format_money(Money.of("-1234.5", "EUR"))`` -> ``"-€1,234.50"``."""
+          return ledgerfmt.money(money.amount, money.currency, symbol=symbol, decimals=money.exponent)
+
+
+      def render_table(rows: Sequence[Sequence[object]], headers: Sequence[str], align: Sequence[str] | None = None) -> str:
+          return ledgerfmt.table(rows, headers, align)
+    new: |
+      def format_money(money: Money, *, symbol: bool = True, accounting: bool = False) -> str:
+          """``-1234.5 EUR`` -> ``"-€1,234.50"``, or ``"(€1,234.50)"`` with ``accounting=True``."""
+          style = "accounting" if accounting else ("symbol" if symbol else "code")
+          return ledgerfmt.format_amount(money.amount, money.currency, style=style, decimals=money.exponent)
+
+
+      def render_table(rows: Sequence[Sequence[object]], headers: Sequence[str], align: Sequence[str] | None = None) -> str:
+          return ledgerfmt.render_table(rows, headers=headers, align=align)
+  - file: ledgerlib/reports.py
+    old: |
+              [r.month, r.currency, r.transactions, format_money(r.inflow), format_money(r.outflow), format_money(r.net)]
+              for r in rows
+    new: |
+              [
+                  r.month,
+                  r.currency,
+                  r.transactions,
+                  format_money(r.inflow),
+                  format_money(r.outflow, accounting=True),
+                  format_money(r.net, accounting=True),
+              ]
+              for r in rows
+  - file: tests/test_reports.py
+    old: |
+          assert lines[2].split() == ["2026-03", "EUR", "2", "€1,234.50", "-€34.50", "€1,200.00"]
+    new: |
+          assert lines[2].split() == ["2026-03", "EUR", "2", "€1,234.50", "(€34.50)", "€1,200.00"]

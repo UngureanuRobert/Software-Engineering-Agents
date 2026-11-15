@@ -1,0 +1,24 @@
+id: ledger-aging-buckets
+repo: ledgerlib
+split: dev
+category: feature
+title: Configurable buckets for the aging report
+tags: [reports]
+issue: |
+  Credit control wants to choose the aging buckets. Extend `aging_report(invoices, as_of)` with a keyword argument
+  `buckets` (default `(30, 60, 90)`): the upper bounds, in days past due, of the overdue buckets.
+
+  - Labels: `current` for invoices not past due, then one label per bound — `1-30`, `31-60`, `61-90` — and a final
+    open bucket named after the last bound with a plus: `90+`. With the default the output stays exactly as today.
+  - Example: `buckets=(15, 45)` gives `current`, `1-15`, `16-45`, `45+`.
+  - Rows stay sorted by currency, then in bucket order.
+  - `buckets` must be a non-empty sequence of strictly increasing positive integers; anything else raises
+    `ValueError`.
+expected_outcome: resolved
+expected_files: [ledgerlib/reports.py]
+acceptance:
+  - buckets keyword, default (30, 60, 90) with unchanged output
+  - labels current, lower-upper ranges, last+ for the open bucket
+  - sorted by currency then bucket order
+  - invalid buckets raise ValueError
+hidden_tests: [test_aging_buckets.py]

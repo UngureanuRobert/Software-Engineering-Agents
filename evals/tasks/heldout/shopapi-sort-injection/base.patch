@@ -1,0 +1,47 @@
+diff --git a/app/services/catalog.py b/app/services/catalog.py
+index f39923f..70244fd 100644
+--- a/app/services/catalog.py
++++ b/app/services/catalog.py
+@@ -3,7 +3,7 @@ from __future__ import annotations
+ from datetime import datetime
+ from typing import Any
+ 
+-from sqlalchemy import Select, UnaryExpression, select
++from sqlalchemy import Select, UnaryExpression, select, text
+ from sqlalchemy.orm import Session
+ 
+ from app.errors import Conflict, NotFound, ValidationFailed
+@@ -55,8 +55,6 @@ def list_products(
+     max_price_cents: int | None = None,
+     include_inactive: bool = False,
+ ) -> tuple[list[Product], int]:
+-    if sort not in SORTS:
+-        raise ValidationFailed(f"unknown sort {sort!r}; use one of {', '.join(SORTS)}", code="invalid_sort")
+     query = product_query(
+         q=q,
+         category=category,
+@@ -64,7 +62,8 @@ def list_products(
+         max_price_cents=max_price_cents,
+         include_inactive=include_inactive,
+     )
+-    order = SORTS[sort]
++    # named sorts, or a custom ORDER BY expression (used by the back-office product grid)
++    order = SORTS[sort] if sort in SORTS else text(sort)
+     query = query.order_by(order, Product.id.asc()) if sort != "id" else query.order_by(order)
+     return paginate(db, query, params)
+ 
+diff --git a/tests/test_products.py b/tests/test_products.py
+index 24895f9..61f5c87 100644
+--- a/tests/test_products.py
++++ b/tests/test_products.py
+@@ -68,10 +68,6 @@ def test_sorting(client: TestClient, catalog, sort, expected) -> None:
+     assert [p["name"] for p in client.get("/products", params={"sort": sort}).json()["items"]] == expected
+ 
+ 
+-def test_unknown_sort_rejected(client: TestClient, catalog) -> None:
+-    response = client.get("/products", params={"sort": "price; DROP TABLE products"})
+-    assert response.status_code == 422
+-    assert response.json()["error"]["code"] == "invalid_sort"
+ 
+ 
+ def test_get_product(client: TestClient, catalog) -> None:

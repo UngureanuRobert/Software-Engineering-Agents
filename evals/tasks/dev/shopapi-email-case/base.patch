@@ -1,0 +1,13 @@
+diff --git a/app/services/users.py b/app/services/users.py
+index 1b417de..655ea8d 100644
+--- a/app/services/users.py
++++ b/app/services/users.py
+@@ -14,7 +14,7 @@ from app.services import audit
+ 
+ 
+ def normalize_email(email: str) -> str:
+-    return email.strip().lower()
++    return email.strip()
+ 
+ 
+ def _check_password(password: str, settings: Settings) -> None:

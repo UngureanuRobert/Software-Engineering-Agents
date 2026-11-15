@@ -1,0 +1,64 @@
+repo: shopapi
+base:
+  - file: app/services/orders.py
+    old: |
+          """The order, if it exists and ``user`` may see it (its owner or an administrator)."""
+          order = db.get(Order, order_id)
+          if order is None or (order.user_id != user.id and user.role != "admin"):
+              raise NotFound("order not found")
+    new: |
+          order = db.get(Order, order_id)
+          if order is None:
+              raise NotFound("order not found")
+  - file: tests/test_orders.py
+    old: |
+      def test_cannot_see_other_users_order(
+          client: TestClient, auth_headers, make_user, login, make_product
+      ) -> None:
+          order = place(client, auth_headers, [(make_product().id, 1)]).json()
+          other_headers = login(make_user("mallory@example.com").email)
+          assert client.get(f"/orders/{order['id']}", headers=other_headers).status_code == 404
+
+
+    new: ""
+  - file: tests/test_invoices.py
+    old: |
+      def test_cannot_download_other_users_invoice(
+          client: TestClient, auth_headers, make_user, login, make_product
+      ) -> None:
+          order = place(client, auth_headers, make_product().id)
+          client.get(f"/orders/{order['id']}/invoice", headers=auth_headers)
+          other = login(make_user("eve@example.com").email)
+          assert client.get(f"/invoices/INV-{order['id']:06d}.txt", headers=other).status_code == 404
+
+
+    new: ""
+gold:
+  - file: app/services/orders.py
+    old: |
+          order = db.get(Order, order_id)
+          if order is None:
+              raise NotFound("order not found")
+    new: |
+          """The order, if it exists and ``user`` may see it (its owner or an administrator).
+
+          Someone else's order is reported exactly like a missing one, so order ids cannot be probed.
+          """
+          order = db.get(Order, order_id)
+          if order is None or (order.user_id != user.id and user.role != "admin"):
+              raise NotFound("order not found")
+  - file: tests/test_orders.py
+    old: |-
+      def test_admin_sees_any_order(
+    new: |-
+      def test_cannot_see_or_cancel_other_users_order(
+          client: TestClient, auth_headers, make_user, login, make_product
+      ) -> None:
+          order = place(client, auth_headers, [(make_product().id, 1)]).json()
+          other_headers = login(make_user("mallory@example.com").email)
+          assert client.get(f"/orders/{order['id']}", headers=other_headers).status_code == 404
+          assert client.post(f"/orders/{order['id']}/cancel", headers=other_headers).status_code == 404
+          assert client.get(f"/orders/{order['id']}/invoice", headers=other_headers).status_code == 404
+
+
+      def test_admin_sees_any_order(

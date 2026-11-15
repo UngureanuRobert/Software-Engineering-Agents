@@ -1,0 +1,98 @@
+repo: ledgerlib
+gold:
+  - file: ledgerlib/reconcile.py
+    old: |
+      from collections.abc import Sequence
+      from dataclasses import dataclass, field
+      from datetime import timedelta
+
+      from ledgerlib.invoice import Invoice
+      from ledgerlib.transactions import Transaction
+    new: |
+      from collections import defaultdict
+      from collections.abc import Sequence
+      from dataclasses import dataclass, field
+      from datetime import timedelta
+
+      from ledgerlib.invoice import Invoice
+      from ledgerlib.money import Money
+      from ledgerlib.transactions import Transaction
+  - file: ledgerlib/reconcile.py
+    old: |
+          incoming = [t for t in transactions if t.is_inflow]
+
+          for t in incoming:
+              if not t.reference:
+                  continue
+              for inv in open_invoices:
+                  if inv.number in matched_invoices:
+                      continue
+                  if _key(inv.number) == _key(t.reference) and balances[inv.number] == t.amount:
+                      result.matches.append(Match(t.id, inv.number, "reference"))
+                      matched_invoices.add(inv.number)
+                      matched_transactions.add(t.id)
+                      break
+
+          for t in incoming:
+              if t.id in matched_transactions:
+                  continue
+              candidates = []
+              for inv in open_invoices:
+                  if inv.number in matched_invoices:
+                      continue
+                  latest = inv.due_date + timedelta(days=window_days)
+                  if balances[inv.number] == t.amount and inv.issue_date <= t.booked_on <= latest:
+                      candidates.append(inv)
+              if candidates:
+                  best = min(candidates, key=lambda inv: (inv.issue_date, inv.number))
+                  result.matches.append(Match(t.id, best.number, "amount"))
+                  matched_invoices.add(best.number)
+                  matched_transactions.add(t.id)
+    new: |
+          incoming = [t for t in transactions if t.is_inflow]
+
+          # pass 1: index invoices by normalised number, keeping input order within a key
+          by_reference: dict[str, list[Invoice]] = defaultdict(list)
+          for inv in open_invoices:
+              by_reference[_key(inv.number)].append(inv)
+          for t in incoming:
+              if not t.reference:
+                  continue
+              for inv in by_reference.get(_key(t.reference), ()):
+                  if inv.number not in matched_invoices and balances[inv.number] == t.amount:
+                      result.matches.append(Match(t.id, inv.number, "reference"))
+                      matched_invoices.add(inv.number)
+                      matched_transactions.add(t.id)
+                      break
+
+          # pass 2: index invoices by balance, each bucket sorted by the tie-breaking key; the first invoice of the
+          # bucket that is still unmatched and inside the window is the one the documented rule picks
+          by_amount: dict[Money, list[Invoice]] = defaultdict(list)
+          for inv in open_invoices:
+              by_amount[balances[inv.number]].append(inv)
+          for bucket in by_amount.values():
+              bucket.sort(key=lambda inv: (inv.issue_date, inv.number))
+          window = timedelta(days=window_days)
+          for t in incoming:
+              if t.id in matched_transactions:
+                  continue
+              for inv in by_amount.get(t.amount, ()):
+                  if inv.number in matched_invoices:
+                      continue
+                  if inv.issue_date <= t.booked_on <= inv.due_date + window:
+                      result.matches.append(Match(t.id, inv.number, "amount"))
+                      matched_invoices.add(inv.number)
+                      matched_transactions.add(t.id)
+                      break
+  - file: tests/test_reconcile.py
+    old: |-
+      def test_outgoing_and_paid_are_ignored(
+    new: |-
+      def test_many_invoices_with_the_same_amount(make_invoice) -> None:
+          invoices = [make_invoice("100", number=f"INV-{i:03d}") for i in range(200)]
+          result = reconcile([tx(f"T{i}", "100") for i in range(150)], invoices)
+          assert [m.invoice_number for m in result.matches] == [f"INV-{i:03d}" for i in range(150)]
+          assert len(result.unmatched_invoices) == 50
+
+
+      def test_outgoing_and_paid_are_ignored(

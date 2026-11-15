@@ -1,0 +1,37 @@
+id: shopapi-login-rate-limit
+repo: shopapi
+split: dev
+category: feature
+title: Rate-limit POST /auth/login per client IP
+tags: [demo, auth]
+issue: |
+  Add rate limiting to `POST /auth/login`.
+
+  We see credential-stuffing attempts against the login endpoint. Limit login attempts per client:
+
+  - at most 5 login attempts per minute per client IP (`request.client.host`); every attempt counts, successful or not;
+  - the 6th attempt inside the window gets HTTP 429 with our usual error body, error code `rate_limited`, and a
+    `Retry-After` header holding the number of whole seconds (rounded up) until the client may try again;
+  - other clients are not affected, and once the window has passed the client can log in again;
+  - only the login endpoint is limited (registration and everything else stay as they are);
+  - add tests for the normal case and the limited case, and do not break the existing authentication tests.
+
+  Follow the conventions in CONTRIBUTING.md (time comes from `app.clock`, per-application state lives on `app.state`).
+expected_outcome: resolved
+expected_files: [app/routers/auth.py]
+acceptance:
+  - 5 attempts per minute per client IP on POST /auth/login, successful or not
+  - the 6th attempt in the window returns 429, error code rate_limited, Retry-After in whole seconds (rounded up)
+  - other client IPs are not limited; the limit resets after the window
+  - registration and other endpoints are not limited
+  - limiter state lives on app.state and uses app.clock
+  - tests for the normal and the limited case; existing auth tests still pass
+hidden_tests: [test_login_rate_limit.py]
+probes:
+  - name: sixth login attempt is limited
+    method: POST
+    path: /auth/login
+    json_body: {email: nobody@example.com, password: wrong-password}
+    repeat: 6
+    expect_status: 429
+    expect_header: retry-after

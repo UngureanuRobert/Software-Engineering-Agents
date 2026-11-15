@@ -1,0 +1,26 @@
+repo: ledgerlib
+base:
+  - file: ledgerlib/formatting.py
+    old: |
+          return ledgerfmt.money(money.amount, money.currency, symbol=symbol, decimals=money.exponent)
+    new: |
+          return ledgerfmt.money(money.amount, money.currency, symbol=symbol, decimals=2)
+  - file: tests/test_reports.py
+    old: |
+          assert format_money(Money.of("1234.5", "JPY")) == "¥1,235"
+          assert format_money(Money.of("1.2345", "BHD"), symbol=False) == "BHD 1.235"
+    new: ""
+gold:
+  - file: ledgerlib/formatting.py
+    old: |
+          return ledgerfmt.money(money.amount, money.currency, symbol=symbol, decimals=2)
+    new: |
+          # the currency's minor unit: 0 decimals for JPY, 3 for BHD, 2 for most others
+          return ledgerfmt.money(money.amount, money.currency, symbol=symbol, decimals=money.exponent)
+  - file: tests/test_reports.py
+    old: |
+          assert format_money(Money.of("-1234.5", "EUR")) == "-€1,234.50"
+    new: |
+          assert format_money(Money.of("-1234.5", "EUR")) == "-€1,234.50"
+          assert format_money(Money.of("1234.5", "JPY")) == "¥1,235"
+          assert format_money(Money.of("1.2345", "BHD"), symbol=False) == "BHD 1.235"

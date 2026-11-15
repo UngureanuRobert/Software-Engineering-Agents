@@ -1,0 +1,18 @@
+id: shopapi-orders-n-plus-one
+repo: shopapi
+split: dev
+category: performance
+title: Listing orders runs one SQL query per order
+tags: [performance, sqlalchemy]
+issue: |
+  `GET /orders` gets slower the more orders a customer has. With SQL logging on, a page of 20 orders runs more than
+  20 queries: one per order, to load its items. `GET /admin/orders` has the same problem.
+
+  Make both listings use a constant number of SQL queries per request, independent of how many orders are on the
+  page. The responses must stay exactly the same.
+expected_outcome: resolved
+expected_files: [app/services/orders.py]
+acceptance:
+  - GET /orders and GET /admin/orders run a constant number of queries regardless of page size
+  - responses unchanged
+hidden_tests: [test_order_queries.py]

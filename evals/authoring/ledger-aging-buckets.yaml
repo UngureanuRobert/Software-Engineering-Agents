@@ -1,0 +1,90 @@
+repo: ledgerlib
+gold:
+  - file: ledgerlib/reports.py
+    old: |
+      from collections import defaultdict
+      from collections.abc import Iterable
+    new: |
+      from collections import defaultdict
+      from collections.abc import Iterable, Sequence
+  - file: ledgerlib/reports.py
+    old: |
+      AGING_BUCKETS = ("current", "1-30", "31-60", "61-90", "90+")
+    new: |
+      DEFAULT_BUCKETS = (30, 60, 90)
+      AGING_BUCKETS = ("current", "1-30", "31-60", "61-90", "90+")
+  - file: ledgerlib/reports.py
+    old: |
+      def aging_bucket(days_overdue: int) -> str:
+          if days_overdue <= 0:
+              return "current"
+          if days_overdue <= 30:
+              return "1-30"
+          if days_overdue <= 60:
+              return "31-60"
+          if days_overdue <= 90:
+              return "61-90"
+          return "90+"
+
+
+      def aging_report(invoices: Iterable[Invoice], as_of: date) -> list[AgingRow]:
+          """Outstanding balances of open invoices grouped by currency and by days past due."""
+          totals: dict[tuple[str, str], tuple[int, Money]] = {}
+    new: |
+      def _check_buckets(buckets: Sequence[int]) -> None:
+          if not buckets or any(isinstance(b, bool) or not isinstance(b, int) or b <= 0 for b in buckets):
+              raise ValueError("buckets must be a non-empty sequence of positive integers")
+          if any(later <= earlier for earlier, later in zip(buckets, buckets[1:], strict=False)):
+              raise ValueError("buckets must be strictly increasing")
+
+
+      def bucket_labels(buckets: Sequence[int] = DEFAULT_BUCKETS) -> list[str]:
+          """``current``, one ``lower-upper`` label per bound and ``<last>+`` for the open bucket."""
+          _check_buckets(buckets)
+          labels = ["current"]
+          lower = 1
+          for upper in buckets:
+              labels.append(f"{lower}-{upper}")
+              lower = upper + 1
+          labels.append(f"{buckets[-1]}+")
+          return labels
+
+
+      def aging_bucket(days_overdue: int, buckets: Sequence[int] = DEFAULT_BUCKETS) -> str:
+          if days_overdue <= 0:
+              return "current"
+          lower = 1
+          for upper in buckets:
+              if days_overdue <= upper:
+                  return f"{lower}-{upper}"
+              lower = upper + 1
+          return f"{buckets[-1]}+"
+
+
+      def aging_report(
+          invoices: Iterable[Invoice], as_of: date, *, buckets: Sequence[int] = DEFAULT_BUCKETS
+      ) -> list[AgingRow]:
+          """Outstanding balances of open invoices grouped by currency and by days past due."""
+          labels = bucket_labels(buckets)
+          totals: dict[tuple[str, str], tuple[int, Money]] = {}
+  - file: ledgerlib/reports.py
+    old: |
+              key = (inv.currency, aging_bucket(inv.days_overdue(as_of)))
+    new: |
+              key = (inv.currency, aging_bucket(inv.days_overdue(as_of), buckets))
+  - file: ledgerlib/reports.py
+    old: |
+          rows.sort(key=lambda r: (r.currency, AGING_BUCKETS.index(r.bucket)))
+    new: |
+          rows.sort(key=lambda r: (r.currency, labels.index(r.bucket)))
+  - file: tests/test_reports.py
+    old: |-
+      def test_aging_skips_settled_invoices(
+    new: |-
+      def test_aging_custom_buckets(make_invoice) -> None:
+          invoices = [make_invoice("10", due_date=date(2026, 6, 1)), make_invoice("20", due_date=date(2026, 4, 15))]
+          rows = aging_report(invoices, date(2026, 6, 15), buckets=(15, 45))
+          assert [(r.bucket, r.amount) for r in rows] == [("1-15", Money.of("10", "EUR")), ("45+", Money.of("20", "EUR"))]
+
+
+      def test_aging_skips_settled_invoices(

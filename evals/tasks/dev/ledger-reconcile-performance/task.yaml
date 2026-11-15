@@ -1,0 +1,20 @@
+id: ledger-reconcile-performance
+repo: ledgerlib
+split: dev
+category: performance
+title: reconcile() is quadratic and takes minutes for a month of statements
+tags: [performance, algorithms]
+issue: |
+  Month-end reconciliation got unusable: `reconcile()` takes minutes for a month of bank statements (a few thousand
+  incoming transactions against a few thousand open invoices). Every transaction scans every invoice, in both passes.
+
+  Make it fast — 3,000 transactions against 3,000 open invoices should take well under a few seconds — without
+  changing its results in any way: same matches (same transaction/invoice pairs and methods, in the same order),
+  same unmatched lists, same tie-breaking as documented in the module docstring.
+expected_outcome: resolved
+expected_files: [ledgerlib/reconcile.py]
+acceptance:
+  - results identical to the current implementation for any input (order included)
+  - 3,000 x 3,000 runs in a couple of seconds at most
+hidden_tests: [test_reconcile_scale.py]
+test_timeout_s: 400

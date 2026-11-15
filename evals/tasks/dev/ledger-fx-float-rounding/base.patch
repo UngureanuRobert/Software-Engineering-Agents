@@ -1,0 +1,20 @@
+diff --git a/ledgerlib/fx.py b/ledgerlib/fx.py
+index db4ab3a..1098488 100644
+--- a/ledgerlib/fx.py
++++ b/ledgerlib/fx.py
+@@ -7,7 +7,7 @@ currency's minor unit, with banker's rounding (ROUND_HALF_EVEN) as the treasury
+ from __future__ import annotations
+ 
+ from datetime import date, timedelta
+-from decimal import ROUND_HALF_EVEN, Decimal
++from decimal import Decimal
+ 
+ from ledgerlib.currency import get_currency
+ from ledgerlib.errors import InvalidAmount, MissingRate
+@@ -57,5 +57,5 @@ def convert(money: Money, to: str, table: RateTable, day: date) -> Money:
+     if target.code == money.currency:
+         return money
+     rate = table.rate(money.currency, target.code, day)
+-    amount = (money.amount * rate).quantize(target.quantum, rounding=ROUND_HALF_EVEN)
++    amount = Decimal(str(round(float(money.amount) * float(rate), target.exponent)))
+     return Money(amount, target.code)

@@ -1,0 +1,35 @@
+diff --git a/app/services/orders.py b/app/services/orders.py
+index fa6104a..1b70850 100644
+--- a/app/services/orders.py
++++ b/app/services/orders.py
+@@ -4,7 +4,7 @@ from collections import OrderedDict
+ from datetime import datetime
+ 
+ from sqlalchemy import select
+-from sqlalchemy.orm import Session, selectinload
++from sqlalchemy.orm import Session
+ 
+ from app.config import Settings
+ from app.errors import Conflict, NotFound, ValidationFailed
+@@ -79,19 +79,14 @@ def get_order(db: Session, order_id: int, user: User) -> Order:
+ 
+ 
+ def list_orders(db: Session, user: User, params: PageParams) -> tuple[list[Order], int]:
+-    query = (
+-        select(Order)
+-        .where(Order.user_id == user.id)
+-        .options(selectinload(Order.items))
+-        .order_by(Order.id.desc())
+-    )
++    query = select(Order).where(Order.user_id == user.id).order_by(Order.id.desc())
+     return paginate(db, query, params)
+ 
+ 
+ def list_all_orders(
+     db: Session, params: PageParams, *, status: str | None = None, user_id: int | None = None
+ ) -> tuple[list[Order], int]:
+-    query = select(Order).options(selectinload(Order.items)).order_by(Order.id.desc())
++    query = select(Order).order_by(Order.id.desc())
+     if status is not None:
+         if status not in STATUSES:
+             raise ValidationFailed(f"unknown status {status!r}")

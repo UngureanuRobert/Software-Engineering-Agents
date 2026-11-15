@@ -1,0 +1,10 @@
+{
+  "ledger-csv-thousands-separators": "e7e652683fe810884247ccd7140f0f7223d5145d3f021e64f13d25a1c3abbc03",
+  "ledger-format-money-exponent": "f546cfa259fb724421a48ecba8486a3723203b08ef67e2ca0ab2c65293a7da40",
+  "ledger-summary-by-counterparty": "56da3d92aa31509840e696e8a85fa6404f87a320e9067cbb05ab7a7f445c9764",
+  "shopapi-coupon-minimum-before-vat": "cbb476b3344711538af661c9b3f152c3251e20cafe52836f4d2b746640ab67e3",
+  "shopapi-password-policy-conflict": "96177de76f199374520fed916800d8738b2237c6f35e98ba228bd595eff479e7",
+  "shopapi-password-reset": "f33e082b9b2899eeded9edb31d5be18b3ef8a82e436af5b7fcbdc84468783293",
+  "shopapi-product-archived-at": "12d38b28f15d09077c5ca806eff5ef6f8e1f5bee14b5875a37d36c726f16f8e0",
+  "shopapi-sort-injection": "002c037b770b6ac79e8dc9785a28b722263b23d04c82c75e0c3b39a8efe3176a"
+}

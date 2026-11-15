@@ -1,0 +1,8 @@
+# pinned; installed in the sandbox from the local wheelhouse (no network)
+ledgerfmt==1.4.0
+coverage==7.17.3
+iniconfig==2.3.1
+packaging==26.3
+pluggy==1.7.0
+pygments==2.21.0
+pytest==9.2.0
