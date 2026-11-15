@@ -11,7 +11,9 @@ from typing import Literal
 from pydantic import BaseModel
 
 Tool = Literal["ruff", "mypy", "format"]
-_MYPY = re.compile(r"^(?P<file>[^:\n]+?):(?P<line>\d+)(?::\d+)?: (?P<sev>error|note): (?P<msg>.*?)(?:\s+\[(?P<code>[\w-]+)\])?$")
+_MYPY = re.compile(
+    r"^(?P<file>[^:\n]+?):(?P<line>\d+)(?::\d+)?: (?P<sev>error|note): (?P<msg>.*?)(?:\s+\[(?P<code>[\w-]+)\])?$"
+)
 _FORMAT = re.compile(r"^Would reformat: (?P<file>.+)$")
 
 

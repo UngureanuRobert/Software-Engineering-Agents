@@ -71,7 +71,16 @@ def coverage_json_cmd() -> list[str]:
 
 
 def ruff_check_cmd(paths: Sequence[str] = (".",)) -> list[str]:
-    return ["python", "-m", "ruff", "check", "--no-cache", "--output-format=json", "--exit-zero", *map(check_path, paths)]
+    return [
+        "python",
+        "-m",
+        "ruff",
+        "check",
+        "--no-cache",
+        "--output-format=json",
+        "--exit-zero",
+        *map(check_path, paths),
+    ]
 
 
 def ruff_format_check_cmd(paths: Sequence[str] = (".",)) -> list[str]:

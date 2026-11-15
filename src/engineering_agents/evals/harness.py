@@ -17,7 +17,6 @@ from engineering_agents.analysis.junit import TestReport, parse_junit
 from engineering_agents.analysis.static import Finding, new_findings, parse_mypy, parse_ruff_json, relativize
 from engineering_agents.evals.targets import materialize
 from engineering_agents.evals.tasks import TaskSpec
-from engineering_agents.repo.gitutil import Git
 from engineering_agents.sandbox.base import Limits, SandboxBackend, SandboxRequest, SandboxResult, archive_directory
 from engineering_agents.sandbox.commands import JUNIT_PATH, mypy_cmd, pytest_cmd, ruff_check_cmd
 
@@ -74,7 +73,9 @@ class TaskValidation(BaseModel):
 
 def _added_lines(patch: bytes) -> str:
     return "\n".join(
-        line[1:] for line in patch.decode("utf-8", "replace").splitlines() if line.startswith("+") and not line.startswith("+++")
+        line[1:]
+        for line in patch.decode("utf-8", "replace").splitlines()
+        if line.startswith("+") and not line.startswith("+++")
     )
 
 
@@ -99,7 +100,8 @@ async def validate_task(task: TaskSpec, backend: SandboxBackend, scratch: Path) 
         Check(
             name="base: visible suite passes (except declared failures)",
             ok=visible.parse_error is None and visible.total > 0 and not unexpected and not missing,
-            detail=visible.parse_error or f"{visible.summary()}; unexpected={sorted(unexpected)} missing={sorted(missing)}",
+            detail=visible.parse_error
+            or f"{visible.summary()}; unexpected={sorted(unexpected)} missing={sorted(missing)}",
         )
     )
 
@@ -165,11 +167,3 @@ def _patched_files(patch: bytes) -> set[str]:
         elif line.startswith("--- a/"):
             files.add(line[6:].strip())
     return files
-
-
-def diff_trees(base_dir: Path, other_dir: Path) -> bytes:
-    """Unified diff between two plain directories, with a/ b/ prefixes relative to their roots."""
-    out = Git(cwd=base_dir.parent).run_bytes(
-        "diff", "--no-index", "--binary", "--no-color", base_dir.name, str(other_dir.relative_to(base_dir.parent)), check=False
-    )
-    return out

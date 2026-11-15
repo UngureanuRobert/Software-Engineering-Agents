@@ -92,7 +92,9 @@ class LocalBackend(SandboxBackend):
         workdir = Path(tempfile.mkdtemp(prefix="engineering-agents-local-"))
         try:
             safe_extract(archive, workdir)
-            requirements = (workdir / "requirements.txt").read_bytes() if (workdir / "requirements.txt").exists() else b""
+            requirements = (
+                (workdir / "requirements.txt").read_bytes() if (workdir / "requirements.txt").exists() else b""
+            )
             lock = self._locks.setdefault(hashlib.sha256(requirements).hexdigest(), asyncio.Lock())
             async with lock:
                 venv = await asyncio.to_thread(self._environment, requirements)

@@ -1,6 +1,6 @@
 """Author and validate benchmark tasks.
 
-    uv run python scripts/author_tasks.py build [task-id ...]      # regenerate base.patch / gold.patch from evals/authoring
+    uv run python scripts/author_tasks.py build [task-id ...]      # regenerate base/gold patches from evals/authoring
     uv run python scripts/author_tasks.py validate [task-id ...]   # harness self-test with the local backend
     uv run python scripts/author_tasks.py digest                   # print the digests that seal the held-out split
 

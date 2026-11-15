@@ -115,9 +115,7 @@ def load_task(directory: Path) -> TaskSpec:
     return task
 
 
-def load_tasks(
-    root: Path = TASKS_DIR, *, split: str | None = None, ids: list[str] | None = None
-) -> list[TaskSpec]:
+def load_tasks(root: Path = TASKS_DIR, *, split: str | None = None, ids: list[str] | None = None) -> list[TaskSpec]:
     tasks: list[TaskSpec] = []
     for split_dir in sorted(p for p in root.iterdir() if p.is_dir()):
         if split is not None and split != "all" and split_dir.name != split:

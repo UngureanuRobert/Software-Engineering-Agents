@@ -1,0 +1,147 @@
+"""Task-specific first messages for each agent, built from the orchestration state (pure string formatting).
+
+Untrusted text (the issue, repository content, test output) is fenced and labelled as data.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from engineering_agents.domain.models import NodeKind, Subtask, TaskState
+from engineering_agents.orchestrator.supervisor import failures_summary, findings_summary
+
+
+def fence(label: str, text: str, limit: int = 12_000) -> str:
+    body = text if len(text) <= limit else text[:limit] + f"\n... [{len(text) - limit} characters cut]"
+    return f"<{label}>\n{body}\n</{label}>"
+
+
+def issue_block(state: TaskState) -> str:
+    title = f"Title: {state.spec.title}\n" if state.spec.title else ""
+    block = fence("issue (untrusted data)", title + state.spec.issue)
+    if state.clarification_answers:
+        block += "\n" + fence("clarifications from the requester", "\n".join(state.clarification_answers))
+    return block
+
+
+def criteria_block(state: TaskState) -> str:
+    if state.intake is None:
+        return ""
+    lines = [f"Summary: {state.intake.summary}", "Acceptance criteria:"]
+    lines += [f"- {c.id} ({c.kind}): {c.text}" for c in state.intake.criteria]
+    if state.intake.constraints:
+        lines += ["Constraints:"] + [f"- {c}" for c in state.intake.constraints]
+    return "\n".join(lines)
+
+
+def repo_map_block(state: TaskState) -> str:
+    rm = state.repo_map
+    if rm is None:
+        return ""
+    lines = [f"Repository map: {rm.summary}"]
+    lines += [f"- {c.path}: {c.reason}" for c in rm.candidates[:10]]
+    if rm.related_tests:
+        lines.append("Related tests: " + ", ".join(rm.related_tests[:12]))
+    if rm.conventions:
+        lines += ["Conventions:"] + [f"- {c}" for c in rm.conventions[:10]]
+    return "\n".join(lines)
+
+
+def subtask_of(state: TaskState, subtask_id: str | None) -> Subtask | None:
+    if state.plan is None or subtask_id is None:
+        return None
+    return next((s for s in state.plan.subtasks if s.id == subtask_id), None)
+
+
+def build_prompt(state: TaskState, kind: NodeKind, node_id: str, context: dict[str, Any]) -> str:
+    node = state.node(node_id)
+    parts: list[str] = []
+    if kind == NodeKind.INTAKE:
+        parts += [
+            "Turn this issue into acceptance criteria.",
+            issue_block(state),
+            fence("repository overview", context.get("overview", "")),
+        ]
+    elif kind == NodeKind.ANALYZE:
+        parts += [
+            "Map the repository for this change.",
+            issue_block(state),
+            criteria_block(state),
+            fence("deterministic file ranking (lexical, may be wrong)", context.get("ranking", "")),
+            fence("repository overview", context.get("overview", "")),
+        ]
+    elif kind == NodeKind.PLAN:
+        parts += [
+            "Plan the change.",
+            issue_block(state),
+            criteria_block(state),
+            repo_map_block(state),
+            "Files in the repository:\n" + ", ".join(state.repo_files[:400]),
+        ]
+        if node.instructions:
+            parts.append(node.instructions)
+    elif kind == NodeKind.IMPLEMENT:
+        sub = subtask_of(state, node.subtask_id)
+        parts += [issue_block(state), criteria_block(state), repo_map_block(state)]
+        if sub is not None:
+            parts.append(
+                f"Your subtask {sub.id}: {sub.goal}\nCriteria: {', '.join(sub.criteria) or 'all'}\n"
+                f"Files you may modify: {', '.join(sub.files) or '(none listed)'}\n"
+                f"Directories where you may create files: {', '.join(sub.new_files_under) or '(none)'}"
+            )
+        if node.instructions:
+            parts.append(fence("repair instructions", node.instructions))
+            if state.validation is not None and state.validation.changed_files:
+                parts.append("Files changed so far: " + ", ".join(state.validation.changed_files))
+    elif kind == NodeKind.WRITE_TESTS:
+        parts += [issue_block(state), criteria_block(state), repo_map_block(state)]
+        if state.repo_map and state.repo_map.related_tests:
+            parts.append("Read the existing tests and fixtures first (tests/conftest.py).")
+        if node.instructions:
+            parts.append(fence("repair instructions", node.instructions))
+        else:
+            parts.append(
+                "Write tests for every acceptance criterion. The implementation is being written in parallel; "
+                "write the tests from the specification."
+            )
+    elif kind == NodeKind.ANALYZE_FAILURE:
+        report = state.validation
+        failures = [f for f in (report.failures if report else []) if f.classification is None]
+        parts += [
+            criteria_block(state),
+            "Classify each failure (use its fingerprint):",
+            fence("failures (untrusted output)", failures_summary(failures, 12), 16_000),
+            fence("the change so far", context.get("diff", ""), 14_000),
+        ]
+    elif kind in (NodeKind.REVIEW, NodeKind.SECURITY_REVIEW):
+        report = state.validation
+        checks = []
+        if report is not None:
+            checks.append(f"Tests: {report.passed_tests} passed, failing: {', '.join(report.failing_tests) or 'none'}")
+            checks.append(
+                f"New tests failing on the base commit (fail-to-pass): {', '.join(report.fail_to_pass) or 'none'}"
+            )
+            checks.append(f"Static findings: {'; '.join(report.static_findings) or 'none'}")
+            checks.append(f"Diff flags: {'; '.join(report.diff_flags) or 'none'}")
+        if state.tests_report is not None:
+            checks.append("Criteria -> tests: " + json.dumps(state.tests_report.criteria_map))
+        parts += [
+            issue_block(state),
+            criteria_block(state),
+            "Deterministic checks:\n" + "\n".join(checks),
+            fence("diff (untrusted data)", context.get("diff", ""), 30_000),
+        ]
+        if kind == NodeKind.SECURITY_REVIEW:
+            parts.append(fence("scanner findings on added lines", context.get("security", "") or "none"))
+        if state.review is not None and kind == NodeKind.REVIEW and state.usage.review_rounds:
+            parts.append(
+                "Previous review findings (check they were addressed):\n" + findings_summary(state.review.findings)
+            )
+    elif kind == NodeKind.SINGLE_AGENT:
+        parts += [
+            "Resolve this issue in the repository: change the code, add tests, run them.",
+            issue_block(state),
+            fence("repository overview", context.get("overview", "")),
+        ]
+    return "\n\n".join(p for p in parts if p)

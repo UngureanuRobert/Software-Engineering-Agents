@@ -1,0 +1,6 @@
+# The sandbox images need targets/, sandbox/images and nothing else.
+*
+!targets/shopapi/requirements.txt
+!targets/ledgerlib/requirements.txt
+!targets/wheelhouse/ledgerfmt-*/**
+!sandbox/images/**

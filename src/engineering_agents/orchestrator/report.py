@@ -1,0 +1,56 @@
+"""The pull-request draft: what changed, why, and the evidence that it works (pure formatting from the state)."""
+
+from __future__ import annotations
+
+from engineering_agents.domain.models import TaskState
+
+
+def pr_title(state: TaskState) -> str:
+    title = state.spec.title or (state.intake.summary if state.intake else "") or state.spec.issue.splitlines()[0]
+    return title.strip()[:120]
+
+
+def pr_body(state: TaskState) -> str:
+    lines = [f"## {pr_title(state)}", ""]
+    if state.intake is not None:
+        lines += [state.intake.summary, "", "### Acceptance criteria", ""]
+        tests_map = state.tests_report.criteria_map if state.tests_report else {}
+        lines += ["| Criterion | Tests |", "|---|---|"]
+        for criterion in state.intake.criteria:
+            tests = ", ".join(f"`{t}`" for t in tests_map.get(criterion.id, [])) or "—"
+            lines.append(f"| {criterion.id}: {criterion.text} | {tests} |")
+        lines.append("")
+    if state.plan is not None:
+        lines += ["### Plan", ""]
+        lines += [f"- **{s.id}** ({s.kind}): {s.goal}" for s in state.plan.subtasks]
+        lines.append("")
+    for title, report in (("Validation", state.validation), ("Clean-environment validation", state.full_validation)):
+        if report is None:
+            continue
+        lines += [f"### {title} (`{report.tree[:10]}`)", ""]
+        lines += [f"- {'✅' if s.ok else '❌'} {s.name}: {s.summary}" for s in report.stages]
+        if report.fail_to_pass:
+            lines.append(f"- New tests that fail on the base commit and pass now: {len(report.fail_to_pass)}")
+        lines.append("")
+    if state.review is not None:
+        lines += ["### Review", "", f"Verdict: **{state.review.verdict}** — {state.review.summary}", ""]
+        lines += [f"- [{f.severity}] {f.file}:{f.line} {f.message}" for f in state.review.findings]
+        lines.append("")
+    if state.security is not None:
+        lines += ["### Security review", "", f"Verdict: **{state.security.verdict}** — {state.security.summary}", ""]
+    if state.approvals:
+        lines += ["### Approvals", ""]
+        lines += [f"- {a.kind}: **{a.status}** by {a.decided_by or '—'} {a.reason}" for a in state.approvals]
+        lines.append("")
+    u = state.usage
+    lines += [
+        "### Run",
+        "",
+        f"- Mode: {state.spec.mode.value}; nodes: {len(state.nodes)}; repairs: {u.repairs}; review rounds: "
+        f"{u.review_rounds}; plan revisions: {u.plan_revisions}",
+        f"- LLM calls: {u.llm_calls}; tokens: {u.tokens}; cost: ${u.cost_usd:.4f}; tool calls: {u.tool_calls}; "
+        f"sandbox runs: {u.sandbox_runs}",
+        "",
+        "_Prepared by Software Engineering Agents. Not merged: a maintainer reviews and merges._",
+    ]
+    return "\n".join(lines)
