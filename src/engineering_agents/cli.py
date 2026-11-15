@@ -1,0 +1,273 @@
+"""Software Engineering Agents command line: benchmark, ad-hoc tasks, sandbox images, workers, API, database."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import typer
+
+from engineering_agents.config import ROOT, Settings, get_settings
+from engineering_agents.domain.models import Mode, TaskSpecInput
+
+app = typer.Typer(no_args_is_help=True, help="Software Engineering Agents - autonomous software engineering team")
+bench = typer.Typer(no_args_is_help=True, help="Benchmark: harness self-test, runs, reports")
+task_cli = typer.Typer(no_args_is_help=True, help="Run a single task")
+sandbox_cli = typer.Typer(no_args_is_help=True, help="Sandbox images")
+repo_cli = typer.Typer(no_args_is_help=True, help="Repository store")
+app.add_typer(bench, name="bench")
+app.add_typer(task_cli, name="task")
+app.add_typer(sandbox_cli, name="sandbox")
+app.add_typer(repo_cli, name="repo")
+
+
+def _settings(backend: str | None) -> Settings:
+    settings = get_settings()
+    if backend:
+        settings = settings.model_copy(update={"sandbox_backend": backend})
+    return settings
+
+
+def _backend(settings: Settings):
+    if settings.sandbox_backend == "local":
+        from engineering_agents.sandbox.local import LocalBackend
+
+        return LocalBackend(allow=True)
+    from engineering_agents.sandbox.factory import make_backend
+
+    return make_backend(settings)
+
+
+@bench.command("validate")
+def bench_validate(
+    ids: list[str] = typer.Argument(None, help="task ids (default: all)"),
+    split: str = typer.Option("all", help="dev | heldout | all"),
+    backend: str = typer.Option(None, help="docker | local | kubernetes"),
+    concurrency: int = typer.Option(3),
+) -> None:
+    """Harness self-test: on every task the hidden tests fail on the base and pass with the reference patch."""
+    from engineering_agents.evals.harness import validate_task
+    from engineering_agents.evals.tasks import load_tasks
+
+    settings = _settings(backend)
+    sandbox = _backend(settings)
+    tasks = load_tasks(split=split, ids=ids or None)
+
+    async def main() -> int:
+        semaphore = asyncio.Semaphore(concurrency)
+        scratch = Path(tempfile.mkdtemp(prefix="engineering-agents-validate-"))
+
+        async def one(task):
+            async with semaphore:
+                return await validate_task(task, sandbox, scratch)
+
+        failed = 0
+        try:
+            for result in await asyncio.gather(*(one(t) for t in tasks)):
+                typer.echo(f"{'OK  ' if result.ok else 'FAIL'} {result.task_id}")
+                for check in result.checks:
+                    if not check.ok:
+                        failed += 1
+                        typer.echo(f"     x {check.name}: {check.detail}")
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        typer.echo(f"{len(tasks)} tasks, {failed} failed checks")
+        return 1 if failed else 0
+
+    raise typer.Exit(asyncio.run(main()))
+
+
+@bench.command("run")
+def bench_run(
+    mode: Mode = typer.Option(Mode.GRAPH, help="graph | linear | single | oracle | noop"),
+    suite: str = typer.Option("dev", help="dev | heldout | all"),
+    ids: list[str] = typer.Option(None, "--id", help="run only these task ids"),
+    runs: int = typer.Option(1, help="runs per task (LLM modes are not deterministic)"),
+    concurrency: int = typer.Option(1),
+    engine: str = typer.Option("local", help="local | temporal"),
+    label: str = typer.Option("", help="suffix for the run id, e.g. the model name"),
+    backend: str = typer.Option(None, help="sandbox backend override"),
+    resume: str = typer.Option(None, help="resume an interrupted run id"),
+    output: Path = typer.Option(None, help="results file (default evals/reports/runs/<run-id>.json)"),
+) -> None:
+    """Run the benchmark and evaluate every delivered patch with the hidden tests."""
+    from engineering_agents.engine.runtime import build_runtime
+    from engineering_agents.evals.runner import BenchConfig, LocalDriver, run_benchmark
+
+    settings = _settings(backend)
+    sandbox = _backend(settings)
+    config = BenchConfig(
+        suite=suite,
+        ids=ids or [],
+        mode=mode,
+        runs=runs,
+        concurrency=concurrency,
+        engine=engine,
+        label=label,
+        provider=settings.llm_provider,
+        model_strong=settings.model_strong if mode not in (Mode.ORACLE, Mode.NOOP) else "",
+        model_fast=settings.model_fast if mode not in (Mode.ORACLE, Mode.NOOP) else "",
+    )
+    if mode in (Mode.ORACLE, Mode.NOOP):
+        from engineering_agents.llm.fake import ScriptedProvider
+
+        runtime = build_runtime(settings, provider=ScriptedProvider(), sandbox=sandbox)
+    else:
+        runtime = build_runtime(settings, sandbox=sandbox)
+
+    async def main() -> None:
+        if engine == "temporal":
+            from engineering_agents.engine.temporal.client import TemporalDriver
+
+            driver = await TemporalDriver.connect(settings)
+        else:
+            from engineering_agents.engine.local import LocalEngine
+
+            driver = LocalDriver(LocalEngine(runtime))
+        run = await run_benchmark(
+            config,
+            driver=driver,
+            store=runtime.store,
+            sandbox=sandbox,
+            resume=resume,
+            output=output,
+            progress=typer.echo,
+        )
+        typer.echo(json.dumps({k: v for k, v in run.summary.items() if k != "unresolved"}, indent=2))
+        typer.echo(f"results: evals/reports/runs/{run.run_id}.json")
+
+    asyncio.run(main())
+
+
+@bench.command("report")
+def bench_report(
+    files: list[Path] = typer.Argument(..., help="run result files to compare"),
+    readme: str = typer.Option(None, help="update README.md between <!-- MARKER:BEGIN/END --> markers"),
+) -> None:
+    from engineering_agents.evals.reports import compare, load, update_readme
+
+    table = compare(load(files))
+    typer.echo(table)
+    if readme:
+        update_readme(ROOT / "README.md", readme, table)
+
+
+@bench.command("review")
+def bench_review(
+    backend: str = typer.Option(None),
+    label: str = typer.Option(""),
+) -> None:
+    """Review benchmark: patches with known defects (and clean ones) judged by the Review and Security agents."""
+    from engineering_agents.engine.runtime import build_runtime
+    from engineering_agents.evals.review_bench import run_review_benchmark
+
+    settings = _settings(backend)
+    runtime = build_runtime(settings, sandbox=_backend(settings))
+    result = asyncio.run(run_review_benchmark(runtime, label=label, progress=typer.echo))
+    typer.echo(json.dumps(result["summary"], indent=2))
+
+
+@task_cli.command("run")
+def task_run(
+    repo: str = typer.Option(..., help="repository name in the store (see `engineering-agents repo register`)"),
+    issue: str = typer.Option(None, help="issue text"),
+    issue_file: Path = typer.Option(None, help="file with the issue text"),
+    base: str = typer.Option("main"),
+    mode: Mode = typer.Option(Mode.GRAPH),
+    profile: str = typer.Option("", help="sandbox profile (default: the repository name)"),
+    auto_approve: bool = typer.Option(False, help="approve every approval request (local experiments only)"),
+    demo_fault: bool = typer.Option(False, help="inject a visible fault into the first implementation (demo)"),
+) -> None:
+    """Run one task on the local engine and print the outcome and the PR draft."""
+    from engineering_agents.engine.local import LocalEngine
+    from engineering_agents.engine.runtime import build_runtime
+
+    text = issue or (issue_file.read_text(encoding="utf-8") if issue_file else "")
+    if len(text.strip()) < 10:
+        raise typer.BadParameter("give the issue with --issue or --issue-file")
+    settings = get_settings()
+    runtime = build_runtime(settings)
+    engine = LocalEngine(runtime)
+    task_id = f"task-{abs(hash(text)) % 10**8:08d}"
+    spec = TaskSpecInput(
+        task_id=task_id, repo=repo, base_ref=base, issue=text, mode=mode, profile=profile, demo_inject_fault=demo_fault
+    )
+
+    async def main() -> None:
+        job = engine.start(spec)
+        while not job.done():
+            await asyncio.sleep(1)
+            state = getattr(runtime.events, "latest", {}).get(task_id) or {}
+            for approval in state.get("approvals", []):
+                if approval["status"] == "pending" and auto_approve:
+                    engine.approve(task_id, approval["id"], by="cli", reason="--auto-approve")
+            if state.get("status") == "awaiting_clarification":
+                typer.echo("Questions:\n- " + "\n- ".join((state.get("intake") or {}).get("questions", [])))
+                answer = typer.prompt("Answer (empty to stop)", default="")
+                if answer:
+                    engine.answer(task_id, answer)
+                else:
+                    engine.decline_clarification(task_id)
+        result = job.result()
+        typer.echo(f"outcome: {result.outcome} — {result.outcome_reason}")
+        if result.delivery:
+            typer.echo(f"branch {result.delivery.branch} ({result.delivery.commit[:10]})")
+            typer.echo(runtime.artifacts.get(result.delivery.pr_body_artifact).decode())
+
+    asyncio.run(main())
+
+
+@repo_cli.command("register")
+def repo_register(name: str, source: str) -> None:
+    """Import a repository (local path or git URL) into the store."""
+    from engineering_agents.repo.store import RepoStore
+
+    head = RepoStore(get_settings().repos_dir).register(name, source)
+    typer.echo(f"{name}: {head}")
+
+
+@sandbox_cli.command("build")
+def sandbox_build(profile: list[str] = typer.Option(["shopapi", "ledgerlib"])) -> None:
+    """Build the sandbox images (one per target repository profile)."""
+    settings = get_settings()
+    for name in profile:
+        tag = f"{settings.sandbox_image_prefix}-{name}:latest"
+        typer.echo(f"building {tag}")
+        subprocess.run(
+            ["docker", "build", "-f", "sandbox/images/Dockerfile", "--build-arg", f"PROFILE={name}", "-t", tag, "."],
+            cwd=ROOT,
+            check=True,
+        )
+
+
+@app.command("worker")
+def worker(queues: str = typer.Option("all", help="all | workflows | agents | sandbox")) -> None:
+    """Run a Temporal worker."""
+    from engineering_agents.engine.temporal.worker import run_worker
+
+    asyncio.run(run_worker(get_settings(), queues))
+
+
+@app.command("api")
+def api(host: str = "0.0.0.0", port: int = 8000) -> None:  # noqa: S104 - container entrypoint
+    """Run the control API."""
+    import uvicorn
+
+    uvicorn.run("engineering_agents.api.app:create_app", factory=True, host=host, port=port, proxy_headers=True)
+
+
+@app.command("migrate")
+def migrate() -> None:
+    """Apply the PostgreSQL migrations."""
+    from engineering_agents.store.postgres import PostgresStore
+
+    applied = PostgresStore(get_settings().database_url).migrate()
+    typer.echo(f"applied: {', '.join(applied) or 'nothing new'}")
+
+
+if __name__ == "__main__":
+    app()

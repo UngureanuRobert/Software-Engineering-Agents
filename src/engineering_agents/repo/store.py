@@ -13,12 +13,11 @@ import asyncio
 import io
 import os
 import re
-import shutil
 import tarfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from engineering_agents.repo.gitutil import Git, GitError, deterministic_env, init_bare
+from engineering_agents.repo.gitutil import Git, GitError, deterministic_env, init_bare, remove_tree
 
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -271,7 +270,7 @@ class WorkspaceManager:
     def cleanup(self, task_id: str) -> None:
         for key in [k for k in self._workspaces if k[0] == task_id]:
             del self._workspaces[key]
-        shutil.rmtree(self.root / task_id, ignore_errors=True)
+        remove_tree(self.root / task_id)
 
 
 def tar_members(archive: bytes) -> list[str]:

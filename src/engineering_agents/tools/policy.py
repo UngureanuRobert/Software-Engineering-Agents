@@ -52,14 +52,23 @@ def _paths(args: Any) -> list[str]:
 
 
 def patch_paths(patch: str) -> list[str]:
-    paths = []
+    return [path for path, _ in patch_targets(patch)]
+
+
+def patch_targets(patch: str) -> list[tuple[str, bool]]:
+    """(path, created) for every file a unified diff touches; created when the old side is /dev/null."""
+    targets: dict[str, bool] = {}
+    old_side = ""
     for line in patch.splitlines():
-        if line.startswith(("+++ ", "--- ")):
-            target = line[4:].split("\t")[0].strip()
-            if target == "/dev/null":
-                continue
-            paths.append(target[2:] if target.startswith(("a/", "b/")) else target)
-    return sorted(set(paths))
+        if line.startswith("--- "):
+            old_side = line[4:].split("\t")[0].strip()
+        elif line.startswith("+++ "):
+            new_side = line[4:].split("\t")[0].strip()
+            for side in (old_side, new_side):
+                if side and side != "/dev/null":
+                    path = side[2:] if side.startswith(("a/", "b/")) else side
+                    targets[path] = targets.get(path, False) or old_side == "/dev/null"
+    return sorted(targets.items())
 
 
 def check_write_path(ctx: ToolContext, path: str, *, creating: bool) -> None:
@@ -94,8 +103,8 @@ def authorize(ctx: ToolContext, spec: ToolSpec, args: Any) -> None:
     if spec.category != "write":
         return
     if spec.name == "apply_patch":
-        for path in patch_paths(getattr(args, "patch", "")):
-            check_write_path(ctx, path, creating=True)
+        for path, created in patch_targets(getattr(args, "patch", "")):
+            check_write_path(ctx, path, creating=created)
         return
     for path in _paths(args):
         check_write_path(ctx, path, creating=spec.name == "create_file")

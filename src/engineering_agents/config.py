@@ -41,6 +41,7 @@ class Settings(BaseSettings):
 
     # execution engine
     engine: Literal["local", "temporal"] = "local"
+    store: Literal["files", "postgres"] = "files"
     temporal_address: str = "localhost:7233"
     temporal_namespace: str = "default"
     queue_workflows: str = "engineering-agents-workflows"

@@ -264,9 +264,12 @@ def _advance(state: TaskState, now: datetime) -> Command:
         report = state.validation
         if report is None:
             return _finish(state, Outcome.FAILED, "validation produced no report")
-        if report.ok:
-            if mode in (Mode.SINGLE, Mode.ORACLE):
+        if mode in (Mode.SINGLE, Mode.ORACLE):
+            if report.ok:
                 return _approvals_or_full(state)
+            detail = failures_summary(report.failures, 4)
+            return _finish(state, Outcome.ESCALATED, f"validation failed:\n{detail}")
+        if report.ok:
             if mode == Mode.LINEAR and state.review is not None:
                 return _approvals_or_full(state)
             return _review(state)

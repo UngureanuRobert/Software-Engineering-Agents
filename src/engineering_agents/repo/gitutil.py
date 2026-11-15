@@ -7,6 +7,8 @@ same commit SHA (benchmark base commits are reproducible across machines).
 from __future__ import annotations
 
 import os
+import shutil
+import stat
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -148,4 +150,17 @@ def apply_patch(directory: Path, patch: Path | bytes, *, reverse: bool = False, 
     if check_only:
         args.append("--check")
     data = patch.read_bytes() if isinstance(patch, Path) else patch
-    Git(cwd=directory).run(*args, "-", input=data)
+    # never let git discover an enclosing repository: paths must be relative to ``directory``
+    env = {"GIT_CEILING_DIRECTORIES": str(directory.resolve().parent)}
+    Git(cwd=directory).run(*args, "-", input=data, env=env)
+
+
+def remove_tree(path: Path) -> None:
+    """shutil.rmtree that also removes read-only files (git objects on Windows)."""
+
+    def retry(func, target, _exc):
+        os.chmod(target, stat.S_IWRITE)
+        func(target)
+
+    if path.exists():
+        shutil.rmtree(path, onexc=retry)

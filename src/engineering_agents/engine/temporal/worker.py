@@ -1,0 +1,92 @@
+"""Temporal workers: the workflow worker and the activity workers (agents queue, sandbox queue)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import typing
+from collections.abc import Callable
+from typing import Any
+
+from temporalio import activity
+from temporalio.client import Client
+from temporalio.contrib.pydantic import pydantic_data_converter
+from temporalio.worker import Worker
+
+from engineering_agents.config import Settings
+from engineering_agents.engine.activities import Activities
+from engineering_agents.engine.runtime import Runtime, build_runtime
+from engineering_agents.engine.temporal.workflows import SoftwareTaskWorkflow
+
+log = logging.getLogger(__name__)
+
+AGENT_ACTIVITIES = {
+    "transcript_start",
+    "transcript_append",
+    "llm_step",
+    "tool_call",
+    "repo_context",
+    "change_context",
+    "merge_lanes",
+    "deliver",
+    "oracle_apply",
+    "inject_fault",
+    "record_events",
+    "cleanup",
+}
+SANDBOX_ACTIVITIES = {"run_checks", "tool_call"}
+
+
+def _as_activity(name: str, method: Callable[..., Any]) -> Callable[..., Any]:
+    """Temporal cannot decorate bound methods; wrap each one in a plain function with resolved type hints."""
+
+    async def run(inp: Any) -> Any:
+        return await method(inp)
+
+    hints = typing.get_type_hints(method)
+    run.__annotations__ = {"inp": hints["inp"], "return": hints["return"]}
+    run.__name__ = run.__qualname__ = name
+    return activity.defn(name=name)(run)
+
+
+def activity_functions(acts: Activities, names: set[str]) -> list[Callable[..., Any]]:
+    return [_as_activity(name, fn) for name, fn in acts.registry().items() if name in names]  # type: ignore[arg-type]
+
+
+async def connect(settings: Settings) -> Client:
+    return await Client.connect(
+        settings.temporal_address, namespace=settings.temporal_namespace, data_converter=pydantic_data_converter
+    )
+
+
+def workers(client: Client, settings: Settings, runtime: Runtime, queues: str = "all") -> list[Worker]:
+    acts = Activities(runtime)
+    built: list[Worker] = []
+    if queues in ("all", "workflows"):
+        built.append(Worker(client, task_queue=settings.queue_workflows, workflows=[SoftwareTaskWorkflow]))
+    if queues in ("all", "agents"):
+        built.append(
+            Worker(
+                client,
+                task_queue=settings.queue_agents,
+                activities=activity_functions(acts, AGENT_ACTIVITIES),
+                max_concurrent_activities=16,
+            )
+        )
+    if queues in ("all", "sandbox"):
+        built.append(
+            Worker(
+                client,
+                task_queue=settings.queue_sandbox,
+                activities=activity_functions(acts, SANDBOX_ACTIVITIES),
+                max_concurrent_activities=max(1, settings.sandbox_concurrency),
+            )
+        )
+    return built
+
+
+async def run_worker(settings: Settings, queues: str = "all") -> None:
+    client = await connect(settings)
+    runtime = build_runtime(settings, use_postgres=settings.store == "postgres")
+    log.info("starting Temporal workers for %s on %s", queues, settings.temporal_address)
+    await asyncio.gather(*(w.run() for w in workers(client, settings, runtime, queues)))

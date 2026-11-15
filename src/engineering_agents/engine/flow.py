@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from engineering_agents.agents.loop import Ack
 from engineering_agents.domain.models import NodeStatus, TaskSpecInput, TaskState
 from engineering_agents.engine.messages import CleanupIn, EventsIn
 from engineering_agents.engine.nodes import run_node
@@ -39,7 +40,6 @@ class Recorder:
         )
 
     async def flush(self) -> None:
-        from engineering_agents.agents.loop import Ack
 
         if not self.buffer:
             return
@@ -66,7 +66,6 @@ async def run_task(ex: Executor, spec: TaskSpecInput, *, base_sha: str) -> TaskS
             state.status = "finished"
             rec.add("task_finished", {"outcome": command.outcome.value, "reason": command.reason})
             await rec.flush()
-            from engineering_agents.agents.loop import Ack
 
             await ex.call("cleanup", CleanupIn(task_id=spec.task_id, repo=spec.repo), Ack)
             return state

@@ -68,7 +68,7 @@ def _tests_and_asserts(source: str) -> dict[str, tuple[int, bool]]:
     return out
 
 
-def test_tampering(base: dict[str, str], head: dict[str, str], *, allow_changes: bool = False) -> list[Flag]:
+def find_test_tampering(base: dict[str, str], head: dict[str, str], *, allow_changes: bool = False) -> list[Flag]:
     """Flags for existing tests that were deleted, skipped or weakened (fewer assertions) by the change."""
     flags: list[Flag] = []
     for path, old in base.items():
@@ -155,7 +155,7 @@ def check_change(
     allow_test_changes: bool = False,
     max_changed_files: int = 25,
 ) -> list[Flag]:
-    flags = test_tampering(base, head, allow_changes=allow_test_changes)
+    flags = find_test_tampering(base, head, allow_changes=allow_test_changes)
     for path in protected_changes(changed):
         flags.append(Flag("protected_path", path, "CI/VCS configuration may not be changed", blocking=True))
     for path in scope_violations(changed, allowed or [], allowed_dirs or []):

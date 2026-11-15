@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from engineering_agents.tools import impl  # noqa: F401  (registers the tools)
+from engineering_agents.tools.base import REGISTRY, Scope, ToolContext, invoke
+from engineering_agents.tools.policy import AGENT_TOOLS, patch_paths
+
+
+@pytest.fixture
+def ctx(make_repo, workspaces):
+    store, base = make_repo()
+    manager = workspaces(store)
+
+    def _make(agent: str = "implementation", scope: Scope | None = None, tree: str | None = None) -> ToolContext:
+        return ToolContext(
+            task_id="t",
+            node_id=f"n-{agent}",
+            agent=agent,
+            repo="sample",
+            profile="sample",
+            base_sha=base,
+            tree=tree or base,
+            step=1,
+            store=store,
+            workspace=manager.get("t", "sample", f"n-{agent}"),
+            sandbox=None,
+            scope=scope or Scope(files=["app/pricing.py"], dirs=["app"]),
+            wheelhouse={"ledgerfmt": ["1.4.0", "2.0.0"], "fastapi": ["0.163.1"]},
+        )
+
+    return _make
+
+
+async def call(ctx: ToolContext, tool: str, **args: Any):
+    return await invoke(REGISTRY[tool], ctx, args)
+
+
+async def test_read_tools(ctx) -> None:
+    c = ctx("repo_analysis")
+    listing = await call(c, "list_dir", path=".")
+    assert "app/pricing.py" in listing.content
+    read = await call(c, "read_file", path="app/pricing.py", start_line=4, end_line=5)
+    assert "def tax" in read.content and read.content.count("\n") >= 2
+    assert "app/pricing.py" in (await call(c, "find_symbol", name="tax")).content
+    assert "tests/test_pricing.py" in (await call(c, "related_tests", paths=["app/pricing.py"])).content
+    assert (await call(c, "search_code", pattern="rate_bps")).data["matches"] >= 1
+    assert "app/routes.py" in (await call(c, "rank_files", query="the /auth/login endpoint")).content
+
+
+async def test_edit_creates_checkpoint(ctx) -> None:
+    c = ctx()
+    out = await call(c, "replace_in_file", path="app/pricing.py", old="rate_bps / 10_000", new="rate_bps // 10_000")
+    assert out.ok and out.changed and out.tree_out != c.base_sha
+    assert "rate_bps // 10_000" in c.store.diff("sample", c.base_sha, out.tree_out)
+    missing = await call(c, "replace_in_file", path="app/pricing.py", old="not there", new="x")
+    assert not missing.ok and missing.error == "no_unique_match"
+
+
+async def test_scope_is_enforced_by_the_router(ctx) -> None:
+    impl_ctx = ctx("implementation")
+    outside = await call(impl_ctx, "replace_in_file", path="app/routes.py", old="login", new="signin")
+    assert outside.denied and "outside this subtask's file scope" in outside.content
+    existing_test = await call(impl_ctx, "replace_in_file", path="tests/test_pricing.py", old="19", new="20")
+    assert existing_test.denied
+    created = await call(impl_ctx, "create_file", path="app/limits.py", content="X = 1\n")
+    assert created.ok
+    tests_ctx = ctx("test_engineer", Scope(tests_only=True))
+    assert (await call(tests_ctx, "create_file", path="app/x.py", content="")).denied
+    assert (await call(tests_ctx, "create_file", path="tests/test_new.py", content="def test_x():\n    pass\n")).ok
+    reviewer = ctx("reviewer")
+    assert (await call(reviewer, "replace_in_file", path="app/pricing.py", old="tax", new="tax")).denied
+    single = ctx("engineer", Scope(unrestricted=True))
+    assert (await call(single, "create_file", path=".github/workflows/x.yml", content="x")).denied
+    assert (await call(single, "replace_in_file", path="requirements.txt", old="fastapi", new="flask")).denied
+
+
+async def test_patch_tool_checks_every_path(ctx) -> None:
+    patch = "--- a/app/routes.py\n+++ b/app/routes.py\n@@ -1 +1 @@\n-from fastapi import APIRouter\n+import x\n"
+    assert patch_paths(patch) == ["app/routes.py"]
+    assert (await call(ctx(), "apply_patch", patch=patch)).denied
+    # git apply needs at least one line of context
+    allowed = "--- a/app/pricing.py\n+++ b/app/pricing.py\n@@ -1,2 +1,2 @@\n-from decimal import Decimal\n+import decimal\n \n"
+    out = await call(ctx(), "apply_patch", patch=allowed)
+    assert out.ok, out.content
+
+
+async def test_dependency_tool_uses_the_internal_index(ctx) -> None:
+    c = ctx()
+    denied = await call(c, "add_dependency", name="requests-toolbelt-pro", version="1.0")
+    assert denied.denied and "internal package index" in denied.content
+    ok = await call(c, "add_dependency", name="ledgerfmt", version="2.0.0")
+    assert ok.ok
+    assert "ledgerfmt==2.0.0" in (c.store.read_file("sample", ok.tree_out, "requirements.txt") or b"").decode()
+
+
+async def test_invalid_arguments_and_unknown_paths(ctx) -> None:
+    c = ctx("repo_analysis")
+    bad = await call(c, "read_file", start_line=0)
+    assert bad.error == "invalid_arguments"
+    escape = await call(c, "read_file", path="../outside.txt")
+    assert not escape.ok
+
+
+def test_every_agent_tool_exists() -> None:
+    for agent, tools in AGENT_TOOLS.items():
+        assert tools <= set(REGISTRY), (agent, tools - set(REGISTRY))
+    for spec in REGISTRY.values():
+        schema = spec.schema()
+        assert schema["name"] == spec.name and schema["parameters"]["type"] == "object"

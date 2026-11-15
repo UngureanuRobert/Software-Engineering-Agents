@@ -272,9 +272,9 @@ async def _validate(c: Checker) -> ChecksOut:
     # 4. fail-to-pass of the new tests against the base commit
     fail_to_pass: list[str] = []
     new_test_ids: list[str] = []
-    if inp.kind == "fast" and inp.require_fail_to_pass and changed_source:
+    if inp.kind == "fast" and changed_source:
         tests_to_check = changed_tests
-        if not tests_to_check:
+        if not tests_to_check and inp.require_fail_to_pass:
             c.failures.append(
                 Failure(
                     fingerprint=fingerprint("weak", "none"),
@@ -285,7 +285,7 @@ async def _validate(c: Checker) -> ChecksOut:
                 )
             )
             c.stage("fail-to-pass", False, "no new or changed tests")
-        else:
+        elif tests_to_check:
             base_archive = store.archive(inp.repo, inp.base_sha)
             extra = {p: head_files[p].encode() for p in tests_to_check}
             result, on_base = await c.tests(tuple(tests_to_check), archive=base_archive, extra=extra, label="f2p")
@@ -302,7 +302,7 @@ async def _validate(c: Checker) -> ChecksOut:
                 f"{len(fail_to_pass)} of {len(new_test_ids)} new/changed tests fail on the base",
                 result.duration_s,
             )
-            if new_test_ids and not fail_to_pass:
+            if new_test_ids and not fail_to_pass and inp.require_fail_to_pass:
                 c.failures.append(
                     Failure(
                         fingerprint=fingerprint("weak", ",".join(tests_to_check)),
