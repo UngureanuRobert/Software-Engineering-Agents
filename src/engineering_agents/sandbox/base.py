@@ -100,19 +100,62 @@ def archive_directory(directory: Path, extra: dict[str, bytes] | None = None) ->
     return buffer.getvalue()
 
 
+SANDBOX_UID = 1000
+
+
+def _owned(info: tarfile.TarInfo, mode: int) -> tarfile.TarInfo:
+    info.uid = info.gid = SANDBOX_UID
+    info.uname = info.gname = "sandbox"
+    info.mode = mode
+    info.mtime = 0
+    return info
+
+
 def add_files(archive: bytes, files: dict[str, bytes]) -> bytes:
-    if not files:
-        return archive
+    """The archive as the sandbox receives it: ``files`` added (replacing same-named members), every entry owned by
+    the sandbox user, explicit directory entries (so extraction never creates root-owned directories the command
+    cannot write to, e.g. for ``__pycache__``), regular files and directories only, relative paths only."""
     buffer = io.BytesIO()
+    directories: set[str] = set()
+
+    def add_parents(dst: tarfile.TarFile, name: str) -> None:
+        parts = PurePosixPath(name).parts[:-1]
+        for i in range(1, len(parts) + 1):
+            directory = "/".join(parts[:i])
+            if directory not in directories:
+                directories.add(directory)
+                entry = _owned(tarfile.TarInfo(directory), 0o755)
+                entry.type = tarfile.DIRTYPE
+                dst.addfile(entry)
+
+    def safe(name: str) -> str | None:
+        path = PurePosixPath(name[2:] if name.startswith("./") else name)
+        if path.is_absolute() or ".." in path.parts or not path.parts:
+            return None
+        return str(path)
+
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r") as src, tarfile.open(fileobj=buffer, mode="w") as dst:
         for member in src.getmembers():
-            if member.name in files:
+            name = safe(member.name)
+            if name is None or name in files:
                 continue
-            dst.addfile(member, src.extractfile(member) if member.isfile() else None)
-        for name, data in files.items():
-            info = tarfile.TarInfo(name)
+            if member.isdir():
+                if name not in directories:
+                    add_parents(dst, name + "/x")
+                continue
+            if not member.isfile():
+                continue  # links and devices never reach a sandbox
+            add_parents(dst, name)
+            info = _owned(tarfile.TarInfo(name), 0o755 if member.mode & 0o111 else 0o644)
+            info.size = member.size
+            dst.addfile(info, src.extractfile(member))
+        for raw, data in files.items():
+            name = safe(raw)
+            if name is None:
+                raise ValueError(f"invalid file name for the sandbox: {raw!r}")
+            add_parents(dst, name)
+            info = _owned(tarfile.TarInfo(name), 0o644)
             info.size = len(data)
-            info.mode = 0o644
             dst.addfile(info, io.BytesIO(data))
     return buffer.getvalue()
 

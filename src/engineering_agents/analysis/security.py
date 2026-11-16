@@ -132,7 +132,9 @@ def scan_python(path: str, source: str, lines: set[int] | None = None) -> list[S
             ):
                 report(node, "path_from_input", "medium", "file path built from a request value; validate it")
         elif (
-            not in_tests and isinstance(node, ast.Compare) and any(isinstance(op, ast.Eq | ast.NotEq) for op in node.ops)
+            not in_tests
+            and isinstance(node, ast.Compare)
+            and any(isinstance(op, ast.Eq | ast.NotEq) for op in node.ops)
         ):
             names = [n.id for n in ast.walk(node) if isinstance(n, ast.Name)] + [
                 n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)

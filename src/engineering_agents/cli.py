@@ -281,6 +281,44 @@ def api(host: str = "0.0.0.0", port: int = 8000) -> None:  # noqa: S104 - contai
     uvicorn.run("engineering_agents.api.app:create_app", factory=True, host=host, port=port, proxy_headers=True)
 
 
+@app.command("demo")
+def demo(
+    port: int = typer.Option(8000),
+    backend: str = typer.Option("local", help="sandbox backend: local (no Docker) or docker"),
+) -> None:
+    """No-model demo: API + dashboard on the local engine; every task replays the scripted coupon-limit scenario
+    (intake, analysis, plan, parallel implementation and tests, a failing validation, triage, a targeted repair,
+    review, clean-environment validation, delivery). Open http://localhost:<port>."""
+    import uvicorn
+
+    from engineering_agents.api.app import create_app
+    from engineering_agents.engine.runtime import build_runtime
+    from engineering_agents.evals.scripted import PerTaskScenario
+    from engineering_agents.evals.targets import build_task_repository
+    from engineering_agents.evals.tasks import load_tasks
+
+    settings = get_settings().model_copy(
+        update={
+            "engine": "local",
+            "store": "files",
+            "llm_provider": "fake",
+            "sandbox_backend": backend,
+            "data_dir": ROOT / ".agents" / "demo",
+            "api_keys": "",
+            "env": "dev",
+        }
+    )
+    runtime = build_runtime(settings, provider=PerTaskScenario(), sandbox=_backend(settings))
+    task = load_tasks(ids=["shopapi-coupon-max-redemptions"], split="dev")[0]
+    if not runtime.store.exists(task.id):
+        scratch = Path(tempfile.mkdtemp(prefix="engineering-agents-demo-"))
+        build_task_repository(task, runtime.store.root, scratch)
+        shutil.rmtree(scratch, ignore_errors=True)
+    typer.echo(f"demo repository: {task.id} - issue: {task.title}")
+    typer.echo(f"dashboard: http://localhost:{port}  (no authentication: local demo only)")
+    uvicorn.run(create_app(settings, runtime=runtime), host="127.0.0.1", port=port)
+
+
 @app.command("migrate")
 def migrate() -> None:
     """Apply the PostgreSQL migrations."""

@@ -30,15 +30,26 @@ def _dsn() -> str | None:
 
 @pytest.fixture(scope="module")
 def store() -> Any:
+    """A throwaway schema per run: the tests never touch the tables of the database they connect to."""
     dsn = _dsn()
     if dsn is None:
         pytest.skip("no PostgreSQL (docker compose up -d engineering-agents-db, or set ENGINEERING_AGENTS_TEST_DATABASE_URL)")
+    import psycopg
+
     from engineering_agents.store.postgres import PostgresStore
 
-    pg = PostgresStore(dsn, max_size=4)
-    pg.migrate()
-    yield pg
-    pg.close()
+    schema = f"engineering_agents_test_{uuid.uuid4().hex[:10]}"
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute(f"CREATE SCHEMA {schema}".encode())
+    separator = "&" if "?" in dsn else "?"
+    pg = PostgresStore(f"{dsn}{separator}options=-csearch_path%3D{schema}", max_size=4)
+    try:
+        pg.migrate()
+        yield pg
+    finally:
+        pg.close()
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(f"DROP SCHEMA {schema} CASCADE".encode())
 
 
 def _now() -> str:
@@ -65,7 +76,7 @@ def _state(task_id: str, seq: int, status: str, **extra: Any) -> dict[str, Any]:
 
 def test_migrate_is_idempotent(store: Any) -> None:
     assert store.migrate() == []
-    tables = {r["tablename"] for r in store.rows("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")}
+    tables = {r["tablename"] for r in store.rows("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()")}
     assert {"tasks", "task_events", "task_snapshots", "approvals", "transcripts", "tool_calls", "llm_calls"} <= tables
 
 

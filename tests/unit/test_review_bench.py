@@ -35,7 +35,13 @@ def test_cases_are_balanced_and_build_on_dev_tasks_only() -> None:
     cases = load_cases()
     assert len(cases) == 16
     assert sum(c.kind == "defective" for c in cases) == 10
-    assert {d.category for c in cases for d in c.defects} == {"logic", "scope", "missing_criterion", "tests", "security"}
+    assert {d.category for c in cases for d in c.defects} == {
+        "logic",
+        "scope",
+        "missing_criterion",
+        "tests",
+        "security",
+    }
     dev = {t.id for t in load_tasks(split="dev")}
     heldout = {t.id for t in load_tasks(split="heldout")}
     assert {c.task for c in cases} <= dev and not {c.task for c in cases} & heldout
@@ -53,7 +59,9 @@ def test_every_case_builds_and_locates_its_defect(tmp_path: Path) -> None:
         if case.kind == "clean":
             gold = tasks[case.task].gold_patch
             assert gold is not None
-            gold_files = {line[6:] for line in gold.read_text(encoding="utf-8").splitlines() if line.startswith("+++ b/")}
+            gold_files = {
+                line[6:] for line in gold.read_text(encoding="utf-8").splitlines() if line.startswith("+++ b/")
+            }
             assert set(changed) == gold_files, case.id
         for defect in case.defects:
             assert any(f in built.defect_lines for f in defect.files), case.id

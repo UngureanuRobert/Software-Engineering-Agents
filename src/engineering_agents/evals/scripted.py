@@ -8,9 +8,10 @@ classifying it, a targeted repair, review approval, clean-environment validation
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 from engineering_agents.llm.fake import ScriptedProvider, finish, respond
-from engineering_agents.llm.types import LLMRequest, LLMResponse
+from engineering_agents.llm.types import LLMRequest, LLMResponse, Provider
 
 COUPON_TEST = """from __future__ import annotations
 
@@ -142,3 +143,19 @@ def coupon_repair_scenario() -> ScriptedProvider:
         finish(verdict="approve", summary="minimal fix with a regression test", criteria_met={"AC1": True}),
     )
     return provider
+
+
+class PerTaskScenario(Provider):
+    """A fresh copy of a scripted scenario for every task (the no-model demo can run it more than once)."""
+
+    name = "fake"
+
+    def __init__(self, factory: Callable[[], ScriptedProvider] = coupon_repair_scenario) -> None:
+        self.factory = factory
+        self.scenarios: dict[str, ScriptedProvider] = {}
+
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        task = str(request.metadata.get("task", ""))
+        if task not in self.scenarios:
+            self.scenarios[task] = self.factory()
+        return await self.scenarios[task].complete(request)
