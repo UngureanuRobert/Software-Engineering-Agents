@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     sandbox_pids: int = 256
     sandbox_concurrency: int = 3
     sandbox_namespace: str = "engineering-agents-sandbox"
+    sandbox_registry: str = Field(default="", description="Kubernetes: registry prefix of the sandbox images")
     sandbox_read_only_root: bool = True
 
     # LLM
@@ -70,6 +71,9 @@ class Settings(BaseSettings):
     openai_tool_mode: Literal["native", "json"] = "native"
     llm_timeout_s: float = 300.0
     llm_max_output_tokens: int = 8_192
+    llm_context_tokens: int = Field(
+        default=0, description="the model's context window; 0: 65536 (keep it equal to the server's window)"
+    )
     llm_temperature: float = 0.0
     gpu_cost_per_hour: float = 0.0
     cassette_mode: Literal["off", "record", "replay"] = "off"
@@ -84,6 +88,9 @@ class Settings(BaseSettings):
     # API
     api_keys: str = Field(default="", description="comma separated key:role pairs; roles viewer, operator, admin")
     cors_origins: str = "http://localhost:5173"
+    api_metrics_public: bool = Field(
+        default=True, description="serve /metrics on the API port; off where the API port is internet-facing"
+    )
     dashboard_dir: Path = ROOT / "dashboard" / "dist"
     import_roots: str = Field(
         default="", description="comma separated directories the API may import repositories from (default targets/)"
@@ -95,7 +102,8 @@ class Settings(BaseSettings):
     github_enabled: bool = False
 
     # observability
-    otel_endpoint: str = ""
+    otel_endpoint: str = Field(default="", description="OTLP gRPC endpoint, e.g. http://tempo:4317; empty: no tracing")
+    metrics_port: int = Field(default=0, description="workers: serve Prometheus metrics on this port (0: off)")
     log_level: str = "INFO"
     log_json: bool = True
 
@@ -118,6 +126,11 @@ class Settings(BaseSettings):
     @property
     def artifacts_dir(self) -> Path:
         return self.artifact_dir or self.data_dir / "artifacts"
+
+    def context_budget(self) -> int:
+        """Tokens a request may use: the window minus the reply and a margin."""
+        window = self.llm_context_tokens or 65_536
+        return max(8_000, window - self.llm_max_output_tokens - 2_000)
 
     def allowed_import_roots(self) -> list[Path]:
         roots = [Path(p.strip()) for p in self.import_roots.split(",") if p.strip()]

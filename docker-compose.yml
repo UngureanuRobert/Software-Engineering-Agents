@@ -2,7 +2,8 @@
 #   python scripts/init_env.py
 #   docker compose --profile sandbox build      # sandbox images (one per target repository)
 #   docker compose up -d --build                # PostgreSQL, Temporal, API + dashboard, workers
-#   docker compose --profile obs up -d          # + Prometheus, Grafana, Tempo
+#   docker compose --profile obs up -d          # + Prometheus (:9091), Grafana (:3001), Tempo
+#                                               #   (set ENGINEERING_AGENTS_OTEL_ENDPOINT=http://tempo:4317 for traces)
 name: engineering-agents
 
 x-engineering-agents-env: &engineering-agents-env
@@ -171,7 +172,7 @@ services:
     volumes:
       - ./infra/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
-    ports: ["9090:9090"]
+    ports: ["${ENGINEERING_AGENTS_PROMETHEUS_PORT:-9091}:9090"]
   tempo:
     profiles: [obs]
     image: grafana/tempo:2.7.2
@@ -192,4 +193,4 @@ services:
       - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
-    ports: ["3000:3000"]
+    ports: ["${ENGINEERING_AGENTS_GRAFANA_PORT:-3001}:3000"]

@@ -16,7 +16,12 @@ def make_backend(settings: Settings) -> SandboxBackend:
     if settings.sandbox_backend == "kubernetes":
         from engineering_agents.sandbox.k8s_backend import KubernetesBackend
 
-        return KubernetesBackend(namespace=settings.sandbox_namespace, image_prefix=settings.sandbox_image_prefix)
+        return KubernetesBackend(
+            namespace=settings.sandbox_namespace,
+            image_prefix=settings.sandbox_image_prefix,
+            registry=settings.sandbox_registry,
+            concurrency=settings.sandbox_concurrency,
+        )
     from engineering_agents.sandbox.local import LocalBackend
 
     return LocalBackend()

@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespaces.yaml
+  - config.yaml
+  - rbac.yaml
+  - sandbox-namespace.yaml
+  - network.yaml
+  - storage.yaml
+  - migrate.yaml
+  - api.yaml
+  - workers.yaml

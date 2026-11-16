@@ -12,6 +12,7 @@ import re
 import time
 from datetime import UTC, datetime
 
+from engineering_agents.agents.context import fit_context
 from engineering_agents.agents.loop import Ack
 from engineering_agents.agents.specs import AGENTS
 from engineering_agents.analysis.pyindex import RepoIndex, is_test_file
@@ -44,6 +45,16 @@ from engineering_agents.engine.protocol import (
 )
 from engineering_agents.engine.runtime import Runtime
 from engineering_agents.llm.types import LLMError, LLMRequest, Message, ToolSchema
+from engineering_agents.observability.metrics import (
+    LLM_CALLS,
+    LLM_COST,
+    LLM_LATENCY,
+    LLM_TOKENS,
+    TASKS_FINISHED,
+    TOOL_CALLS,
+    VALIDATIONS,
+)
+from engineering_agents.observability.setup import tracer
 from engineering_agents.repo.gitutil import GitError, apply_patch
 from engineering_agents.repo.store import StoreError
 from engineering_agents.tools import impl as _impl  # noqa: F401  (registers the tools)
@@ -81,6 +92,7 @@ class Activities:
         tools = [ToolSchema(**REGISTRY[name].schema()) for name in inp.tools if name in REGISTRY]
         tools.append(ToolSchema(name="finish", description=inp.finish_description, parameters=inp.finish_schema))
         agent = AGENTS[inp.agent]
+        messages, shortened = fit_context(messages, self.rt.settings.context_budget(), system=agent.system, tools=tools)
         request = LLMRequest(
             role=inp.role,  # type: ignore[arg-type]
             system=agent.system,
@@ -90,15 +102,43 @@ class Activities:
             metadata={"agent": inp.agent, "task": inp.task_id, "node": inp.node_id},
         )
         response = None
-        for attempt in range(1, LLM_ATTEMPTS + 1):
-            try:
-                response = await self.rt.provider.complete(request)
-                break
-            except LLMError as exc:
-                if not exc.retryable or attempt == LLM_ATTEMPTS:
-                    raise
-                await asyncio.sleep(2**attempt)
-        assert response is not None
+        provider = self.rt.provider.name
+        requested = self.rt.settings.model_strong if inp.role == "strong" else self.rt.settings.model_fast
+        with tracer.start_as_current_span(
+            f"chat {inp.agent}",
+            attributes={
+                "gen_ai.operation.name": "chat",
+                "gen_ai.system": provider,
+                "gen_ai.request.model": requested,
+                "engineering_agents.task_id": inp.task_id,
+                "engineering_agents.node_id": inp.node_id,
+                "engineering_agents.agent": inp.agent,
+                "engineering_agents.step": inp.seq,
+            },
+        ) as span:
+            for attempt in range(1, LLM_ATTEMPTS + 1):
+                try:
+                    response = await self.rt.provider.complete(request)
+                    break
+                except LLMError as exc:
+                    if not exc.retryable or attempt == LLM_ATTEMPTS:
+                        LLM_CALLS.labels(provider, requested, inp.agent, "error").inc()
+                        span.record_exception(exc)
+                        raise
+                    LLM_CALLS.labels(provider, requested, inp.agent, "retry").inc()
+                    await asyncio.sleep(2**attempt)
+            assert response is not None
+            span.set_attribute("gen_ai.response.model", response.model)
+            span.set_attribute("gen_ai.usage.input_tokens", response.usage.input_tokens)
+            span.set_attribute("gen_ai.usage.output_tokens", response.usage.output_tokens)
+            span.set_attribute("gen_ai.response.finish_reasons", [response.stop_reason or ""])
+        LLM_CALLS.labels(response.provider, response.model, inp.agent, "ok").inc()
+        LLM_TOKENS.labels(response.provider, response.model, "input").inc(
+            response.usage.input_tokens + response.usage.cache_read_tokens + response.usage.cache_write_tokens
+        )
+        LLM_TOKENS.labels(response.provider, response.model, "output").inc(response.usage.output_tokens)
+        LLM_COST.labels(response.model).inc(max(0.0, response.cost_usd))
+        LLM_LATENCY.labels(response.provider, response.model).observe(response.latency_s)
         usage = Usage(
             llm_calls=1,
             input_tokens=response.usage.input_tokens
@@ -107,13 +147,16 @@ class Activities:
             output_tokens=response.usage.output_tokens,
             cost_usd=response.cost_usd,
         )
+        notes = list(response.notes)
+        if shortened:
+            notes.append(f"context: {shortened} older message(s) shortened to fit the window")
         output = LLMStepOutput(
             text=response.text,
             tool_calls=response.tool_calls,
             usage=usage,
             model=response.model,
             stop_reason=response.stop_reason,
-            notes=response.notes,
+            notes=notes,
         )
         message = response.as_message()
         message.meta = {"step": output.model_dump(mode="json")}
@@ -173,7 +216,13 @@ class Activities:
                     put_artifact=lambda name, data, kind: self.rt.artifacts.put(inp.task_id, name, data, kind),
                     wheelhouse=self.rt.wheelhouse,
                 )
-                result = await invoke(spec, ctx, call.arguments)
+                with tracer.start_as_current_span(
+                    f"tool {call.name}",
+                    attributes={"engineering_agents.task_id": inp.task_id, "engineering_agents.node_id": inp.node_id, "engineering_agents.agent": inp.agent},
+                ) as span:
+                    result = await invoke(spec, ctx, call.arguments)
+                    span.set_attribute("engineering_agents.tool.ok", result.ok)
+                    span.set_attribute("engineering_agents.tool.denied", result.denied)
             output = ToolCallOutput(
                 ok=result.ok,
                 content=result.content,
@@ -192,6 +241,9 @@ class Activities:
             meta={"result": output.model_dump(mode="json")},
         )
         self.rt.transcripts.put(inp.transcript_id, inp.seq, message)
+        TOOL_CALLS.labels(
+            inp.agent, call.name if spec else "unknown", "denied" if output.denied else "ok" if output.ok else "error"
+        ).inc()
         self.rt.audit.tool_call(
             {
                 "task_id": inp.task_id,
@@ -269,7 +321,14 @@ class Activities:
     # ---- deterministic nodes -----------------------------------------------------------------------------------
 
     async def run_checks(self, inp: ChecksIn) -> ChecksOut:
-        return await run_checks(self.rt, inp)
+        with tracer.start_as_current_span(
+            f"validate {inp.kind}", attributes={"engineering_agents.task_id": inp.task_id, "engineering_agents.tree": inp.tree}
+        ) as span:
+            out = await run_checks(self.rt, inp)
+            span.set_attribute("engineering_agents.validation.ok", out.report.ok)
+            span.set_attribute("engineering_agents.validation.failures", len(out.report.failures))
+        VALIDATIONS.labels(inp.kind, str(out.report.ok).lower()).inc()
+        return out
 
     async def merge_lanes(self, inp: MergeIn) -> MergeOut:
         store = self.rt.store
@@ -356,6 +415,10 @@ class Activities:
 
     async def record_events(self, inp: EventsIn) -> Ack:
         self.rt.events.record(inp.task_id, inp.events, inp.state)
+        for event in inp.events:
+            if event["type"] == "task_finished":
+                mode = str(((inp.state or {}).get("spec") or {}).get("mode", ""))
+                TASKS_FINISHED.labels(str(event["payload"].get("outcome", "")), mode).inc()
         return Ack()
 
     async def cleanup(self, inp: CleanupIn) -> Ack:

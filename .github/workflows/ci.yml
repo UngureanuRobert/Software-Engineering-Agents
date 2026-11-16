@@ -1,0 +1,126 @@
+# CI without a model: quality, unit/integration/e2e tests (scripted model, real Temporal test server, real
+# PostgreSQL), Docker sandbox isolation, the benchmark harness (oracle/noop/review baseline), dashboard, infra.
+# The model benchmarks run outside CI (docs/RUNBOOK.md: a self-hosted model on a GPU).
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.12.22"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen
+      - run: uv run ruff check src tests scripts
+      - run: uv run ruff format --check src tests
+      - run: uv run mypy
+
+  tests:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: engineering-agents
+          POSTGRES_USER: engineering-agents
+          POSTGRES_PASSWORD: engineering-agents
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U engineering-agents" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      ENGINEERING_AGENTS_TEST_DATABASE_URL: postgresql://engineering-agents:engineering-agents@localhost:5432/engineering-agents
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen
+      - name: Unit, integration and end-to-end tests (scripted model, local sandbox, Temporal test server)
+        run: uv run pytest tests/unit tests/integration tests/e2e -m "not docker" -q --durations=15
+
+  sandbox-and-benchmark:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen
+      - name: Build the sandbox images
+        run: uv run engineering-agents sandbox build
+      - name: Sandbox isolation
+        run: uv run pytest tests/sandbox -q
+      - name: Harness self-test (every task fails on its base and passes with its reference patch)
+        run: uv run engineering-agents bench validate --backend docker --concurrency 4
+      - name: Oracle and no-op benchmarks
+        run: |
+          uv run engineering-agents bench run --mode oracle --suite dev --backend docker --concurrency 4 --output oracle.json
+          uv run engineering-agents bench run --mode noop --suite dev --backend docker --concurrency 4 --output noop.json
+      - name: Review benchmark, deterministic judge
+        run: uv run engineering-agents bench review --judges deterministic --backend docker --concurrency 4 --output review.json
+      - name: Gate
+        run: uv run python scripts/ci_gate.py --oracle oracle.json --noop noop.json --review review.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-runs
+          path: "*.json"
+
+  dashboard:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+  infra:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kubernetes manifests render
+        run: |
+          kubectl kustomize infra/kubernetes/base > /dev/null
+          kubectl kustomize infra/kubernetes/overlays/azure > /dev/null
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - name: Terraform
+        working-directory: infra/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false
+          terraform validate
+      - name: Compose file
+        run: ENGINEERING_AGENTS_DB_PASSWORD=ci docker compose config -q
+      - name: Images build
+        run: |
+          docker build -f infra/docker/engineering-agents.Dockerfile --target worker -t engineering-agents/worker:ci .
+          docker build -f infra/docker/engineering-agents.Dockerfile --target control -t engineering-agents/control:ci .

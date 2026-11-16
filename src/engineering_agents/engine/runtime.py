@@ -88,11 +88,15 @@ def build_runtime(
         audit = pg.audit()
     else:
         transcripts = FileTranscriptStore(data / "transcripts")
+    from engineering_agents.observability.sandbox import InstrumentedSandbox
+
+    if sandbox is None and with_sandbox:
+        sandbox = make_backend(settings)
     return Runtime(
         settings=settings,
         store=store,
         workspaces=WorkspaceManager(store, settings.workspaces_dir),
-        sandbox=sandbox if sandbox is not None else (make_backend(settings) if with_sandbox else None),
+        sandbox=InstrumentedSandbox(sandbox) if sandbox is not None else None,
         provider=provider or make_provider(settings),
         transcripts=transcripts,
         artifacts=FileArtifactStore(settings.artifacts_dir),

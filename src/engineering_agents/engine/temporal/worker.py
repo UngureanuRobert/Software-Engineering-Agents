@@ -54,8 +54,13 @@ def activity_functions(acts: Activities, names: set[str]) -> list[Callable[..., 
 
 
 async def connect(settings: Settings) -> Client:
+    from engineering_agents.observability.setup import temporal_interceptors
+
     return await Client.connect(
-        settings.temporal_address, namespace=settings.temporal_namespace, data_converter=pydantic_data_converter
+        settings.temporal_address,
+        namespace=settings.temporal_namespace,
+        data_converter=pydantic_data_converter,
+        interceptors=temporal_interceptors(settings),
     )
 
 
@@ -99,6 +104,11 @@ def workers(client: Client, settings: Settings, runtime: Runtime, queues: str = 
 
 
 async def run_worker(settings: Settings, queues: str = "all") -> None:
+    from engineering_agents.observability.setup import configure_logging, configure_tracing, start_metrics_server
+
+    configure_logging(settings)
+    configure_tracing(settings, f"engineering-agents-worker-{settings.worker_name}")
+    start_metrics_server(settings)
     client = await connect(settings)
     # only the sandbox queue executes code; the other workers never get a Docker/Kubernetes client
     runtime = build_runtime(

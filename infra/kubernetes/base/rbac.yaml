@@ -1,0 +1,50 @@
+# Only the sandbox worker talks to the Kubernetes API, and only to run Jobs in engineering-agents-sandbox.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: engineering-agents-sandbox-runner
+  namespace: engineering-agents
+automountServiceAccountToken: true
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: engineering-agents
+  namespace: engineering-agents
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sandbox-jobs
+  namespace: engineering-agents-sandbox
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs/status"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sandbox-jobs
+  namespace: engineering-agents-sandbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sandbox-jobs
+subjects:
+  - kind: ServiceAccount
+    name: engineering-agents-sandbox-runner
+    namespace: engineering-agents

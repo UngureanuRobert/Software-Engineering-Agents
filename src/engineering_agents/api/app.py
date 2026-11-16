@@ -30,6 +30,7 @@ from engineering_agents.config import Settings, get_settings
 from engineering_agents.domain.models import BudgetLimits, Mode, TaskSpecInput
 from engineering_agents.engine.runtime import Runtime
 from engineering_agents.observability.metrics import API_LATENCY, API_REQUESTS, APPROVALS, TASKS_STARTED
+from engineering_agents.observability.setup import configure_tracing, start_metrics_server
 from engineering_agents.repo.store import SAFE_NAME, RepoStore, StoreError
 from engineering_agents.store.files import FileArtifactStore
 
@@ -169,6 +170,7 @@ def create_app(
             app.state.read_model = make_read_model(settings)
         if app.state.engine is None:
             app.state.engine = await make_engine(settings, runtime)
+        start_metrics_server(settings)  # a separate, cluster-internal port when ENGINEERING_AGENTS_METRICS_PORT is set
         log.info("Software Engineering Agents API ready (engine=%s, store=%s)", app.state.engine.name, settings.store)
         try:
             yield
@@ -244,9 +246,11 @@ def create_app(
         ok = all(v == "ok" for v in checks.values())
         return JSONResponse({"ready": ok, "checks": checks}, status_code=200 if ok else 503)
 
-    @app.get("/metrics", include_in_schema=False)
-    def metrics() -> Response:
-        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+    if settings.api_metrics_public:
+
+        @app.get("/metrics", include_in_schema=False)
+        def metrics() -> Response:
+            return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     api = APIRouter(prefix="/api/v1")
 
@@ -507,6 +511,10 @@ def create_app(
 
     app.include_router(api)
     _mount_dashboard(app, settings.dashboard_dir)
+    if configure_tracing(settings, "engineering-agents-api"):
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+        FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,readyz,metrics")
     return app
 
 

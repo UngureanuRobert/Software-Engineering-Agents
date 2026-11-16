@@ -1,0 +1,41 @@
+# AKS: images from the ACR created by infra/terraform, Azure Files for the shared volume, secrets from Key Vault
+# (External Secrets Operator with workload identity). Replace the values marked CHANGE with the Terraform outputs.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - external-secrets.yaml
+
+images:
+  - name: engineering-agents/control
+    newName: seagentsacr.azurecr.io/engineering-agents/control   # CHANGE: terraform output acr_login_server
+    newTag: 1.0.0
+  - name: engineering-agents/worker
+    newName: seagentsacr.azurecr.io/engineering-agents/worker    # CHANGE
+    newTag: 1.0.0
+
+patches:
+  - target: {kind: PersistentVolumeClaim, name: engineering-agents-data}
+    patch: |-
+      - op: add
+        path: /spec/storageClassName
+        value: azurefile-csi-premium
+  - target: {kind: ConfigMap, name: engineering-agents-config}
+    patch: |-
+      - op: replace
+        path: /data/ENGINEERING_AGENTS_SANDBOX_REGISTRY
+        value: seagentsacr.azurecr.io               # CHANGE
+      - op: replace
+        path: /data/ENGINEERING_AGENTS_TEMPORAL_ADDRESS
+        value: temporal-frontend.temporal.svc:7233   # or <namespace>.tmprl.cloud:7233 for Temporal Cloud
+      - op: replace
+        path: /data/ENGINEERING_AGENTS_OTEL_ENDPOINT
+        value: http://otel-collector.monitoring.svc:4317
+  - target: {kind: Ingress, name: engineering-agents}
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: engineering_agents.example.com                 # CHANGE
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: engineering_agents.example.com                 # CHANGE

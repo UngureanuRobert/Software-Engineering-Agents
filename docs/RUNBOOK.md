@@ -1,0 +1,126 @@
+# Runbook
+
+## 1. Model benchmarks on a rented GPU (RunPod + Ollama, SSH tunnel)
+
+Software Engineering Agents runs on the laptop (local engine, Docker sandbox); only the model runs on the GPU. The laptop reaches it
+through an SSH tunnel, so the model endpoint is never exposed to the internet.
+
+### 1.1 Pod
+- GPU: 1× 80 GB (A100 / H100) to compare a ~30B coding model with a ~120B one; a 48 GB card (L40S, RTX 6000 Ada)
+  is enough for the ~30B model alone.
+- Template: a PyTorch / CUDA Ubuntu image; container disk ≥ 120 GB (model weights).
+- Connect: *SSH over exposed TCP* (RunPod shows `ssh root@<ip> -p <port> -i ~/.ssh/id_ed25519`). The public key of
+  the laptop (`~/.ssh/id_ed25519.pub`) must be in the RunPod account settings before the pod starts.
+
+### 1.2 On the pod
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+```
+```bash
+OLLAMA_HOST=127.0.0.1:11434 OLLAMA_CONTEXT_LENGTH=65536 OLLAMA_NUM_PARALLEL=6 OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 OLLAMA_KEEP_ALIVE=-1 nohup ollama serve > /root/ollama.log 2>&1 &
+```
+```bash
+ollama pull qwen3-coder:30b
+```
+Candidates (confirm the exact tags in the Ollama library on the day; prefer models with native tool calling):
+`qwen3-coder:30b` (MoE, fast, strong tool use) as the main model, `gpt-oss:120b` on an 80 GB card as the second
+data point. Context: Ollama silently drops the start of a prompt that exceeds its window, so Software Engineering Agents measures every
+request and shortens the oldest tool outputs to fit `ENGINEERING_AGENTS_LLM_CONTEXT_TOKENS` (keep it equal to
+`OLLAMA_CONTEXT_LENGTH`). `OLLAMA_NUM_PARALLEL` must cover the parallel lanes × benchmark concurrency.
+
+### 1.3 On the laptop
+Tunnel (keep it open in its own terminal):
+```bash
+ssh -N -L 11435:127.0.0.1:11434 root@<ip> -p <port> -i ~/.ssh/id_ed25519
+```
+Check it:
+```bash
+curl -s http://localhost:11435/v1/models
+```
+Point Software Engineering Agents at it (in `.env`, or exported for the session):
+```
+ENGINEERING_AGENTS_LLM_PROVIDER=openai_compat
+ENGINEERING_AGENTS_OPENAI_BASE_URL=http://localhost:11435/v1
+ENGINEERING_AGENTS_OPENAI_API_KEY=ollama
+ENGINEERING_AGENTS_MODEL_STRONG=qwen3-coder:30b
+ENGINEERING_AGENTS_MODEL_FAST=qwen3-coder:30b
+ENGINEERING_AGENTS_OPENAI_TOOL_MODE=native
+ENGINEERING_AGENTS_LLM_CONTEXT_TOKENS=65536
+ENGINEERING_AGENTS_GPU_COST_PER_HOUR=<the pod's $/h>
+```
+Docker Desktop must be running (sandbox images built with `uv run engineering-agents sandbox build`). The Compose stack is not
+needed for benchmark runs; stop it to free memory.
+
+### 1.4 Order of runs
+1. Smoke test, one task end to end:
+   ```bash
+   uv run engineering-agents bench run --mode graph --id shopapi-coupon-max-redemptions --backend docker --label smoke
+   ```
+2. Development suite, every orchestration mode (same model):
+   ```bash
+   uv run engineering-agents bench run --mode graph --suite dev --backend docker --concurrency 3 --label qwen3-coder-30b
+   ```
+   then `--mode linear` and `--mode single`. Interrupted runs continue with `--resume <run-id>`.
+3. Review benchmark with the model as reviewer and security reviewer:
+   ```bash
+   uv run engineering-agents bench review --backend docker --concurrency 3 --label qwen3-coder-30b
+   ```
+4. Held-out suite, once per configuration, after every change to prompts or policy is frozen:
+   ```bash
+   uv run engineering-agents bench run --mode graph --suite heldout --backend docker --concurrency 3 --label qwen3-coder-30b
+   ```
+5. Report (Markdown table, also written into the README between the RESULTS markers):
+   ```bash
+   uv run engineering-agents bench report evals/reports/runs/bench-*-qwen3-coder-30b.json --readme RESULTS
+   ```
+6. Stop the pod.
+
+Rules: never change prompts, policies or budgets because of a held-out result; a change means a new development
+run first and a new held-out run afterwards, both reported.
+
+### 1.5 If something goes wrong
+| Symptom | Check |
+|---|---|
+| `connection refused` on 11435 | the tunnel terminal; `ollama serve` still running on the pod (`tail /root/ollama.log`) |
+| every task escalates at intake | `curl` the endpoint; the model tag in `ENGINEERING_AGENTS_MODEL_*` exactly as `ollama list` shows it |
+| tool calls arrive as text | `ENGINEERING_AGENTS_OPENAI_TOOL_MODE=json` (the JSON tool protocol) for models without native tools |
+| long pauses, then timeouts | `OLLAMA_NUM_PARALLEL` too low for the concurrency; lower `--concurrency` or raise it |
+| out of GPU memory | smaller context (`OLLAMA_CONTEXT_LENGTH=32768`), `OLLAMA_KV_CACHE_TYPE=q4_0`, fewer parallel slots |
+
+## 2. Local stack (Docker Compose)
+```bash
+python scripts/init_env.py
+```
+```bash
+docker compose --profile sandbox build
+```
+```bash
+docker compose up -d --build
+```
+Dashboard and API on http://localhost:8000 (API docs at `/api/docs`), Temporal UI on http://localhost:8233.
+`docker compose --profile obs up -d` adds Prometheus (:9091), Grafana (:3001, dashboard *Software Engineering Agents overview*) and
+Tempo; set `ENGINEERING_AGENTS_OTEL_ENDPOINT=http://tempo:4317` in `.env` for traces.
+
+Register a repository and start a task (API keys: `ENGINEERING_AGENTS_API_KEYS=key:role,...`; empty means no authentication,
+for local use only):
+```bash
+curl -X POST localhost:8000/api/v1/repositories -H 'content-type: application/json' -d '{"name":"shopapi","source":"/app/targets/shopapi"}'
+```
+
+## 3. Azure (AKS)
+1. `cd infra/terraform && terraform init && terraform apply` (resource group, VNet, AKS with workload identity,
+   ACR, PostgreSQL Flexible Server on a private subnet, Key Vault with the database URL and generated API keys).
+2. Put the model key in Key Vault by hand: `az keyvault secret set --vault-name <vault> --name <model key secret> --value <key>` (the secret name is in `infra/kubernetes/overlays/azure/external-secrets.yaml`).
+3. Build and push the images (`engineering-agents/control`, `engineering-agents/worker`, `engineering-agents-sandbox-shopapi`, `engineering-agents-sandbox-ledgerlib`)
+   to the ACR (`az acr build` or `docker push`).
+4. Install the cluster add-ons: ingress-nginx, cert-manager, External Secrets Operator, Temporal (Helm chart on the
+   `temporal` / `temporal_visibility` databases Terraform created, or Temporal Cloud).
+5. Fill the `CHANGE` values in `infra/kubernetes/overlays/azure` from `terraform output`, then
+   `kubectl apply -k infra/kubernetes/overlays/azure`.
+6. The API keys are in Key Vault (`engineering-agents-api-keys`).
+
+## 4. Operations
+- Health: `/healthz` (process), `/readyz` (store, engine, authentication configured).
+- A stuck task: Temporal UI → the `task-<id>` workflow history shows the last activity and its retries; cancel from
+  the dashboard (or `POST /api/v1/tasks/<id>/cancel`).
+- Database migrations run as the `engineering-agents migrate` job before the API and workers start.

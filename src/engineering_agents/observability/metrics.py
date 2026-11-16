@@ -25,3 +25,12 @@ SANDBOX_SECONDS = Histogram(
     "engineering_agents_sandbox_run_seconds", "Sandbox execution time", ["profile"], buckets=(0.5, 1, 2, 5, 10, 20, 40, 80, 160, 300)
 )
 VALIDATIONS = Counter("engineering_agents_validations_total", "Validation pipeline runs", ["level", "passed"])
+
+# Series that exist from process start at 0, so the first event is visible to rate()/increase() (a counter series
+# that appears already at 1 loses its first increment).
+for _outcome in ("delivered", "needs_clarification", "escalated", "rejected", "failed", "cancelled"):
+    for _mode in ("graph", "linear", "single", "oracle", "noop"):
+        TASKS_FINISHED.labels(_outcome, _mode)
+for _level in ("baseline", "fast", "full"):
+    for _passed in ("true", "false"):
+        VALIDATIONS.labels(_level, _passed)

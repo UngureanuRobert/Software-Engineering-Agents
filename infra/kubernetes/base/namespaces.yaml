@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: engineering-agents
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Untrusted code runs here: one Job per command, no network, restricted pods, a quota.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: engineering-agents-sandbox
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    engineering_agents.sandbox: "1"

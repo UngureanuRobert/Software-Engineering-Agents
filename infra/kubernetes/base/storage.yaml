@@ -1,0 +1,11 @@
+# Repository store, workspaces and artifacts, shared by the API and the workers (ReadWriteMany: Azure Files on AKS).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: engineering-agents-data
+  namespace: engineering-agents
+spec:
+  accessModes: ["ReadWriteMany"]
+  resources:
+    requests:
+      storage: 50Gi

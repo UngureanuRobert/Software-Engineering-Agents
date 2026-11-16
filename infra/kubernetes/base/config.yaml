@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: engineering-agents-config
+  namespace: engineering-agents
+data:
+  ENGINEERING_AGENTS_ENV: prod
+  ENGINEERING_AGENTS_ENGINE: temporal
+  ENGINEERING_AGENTS_STORE: postgres
+  ENGINEERING_AGENTS_DATA_DIR: /data
+  ENGINEERING_AGENTS_TEMPORAL_ADDRESS: temporal-frontend.temporal.svc:7233
+  ENGINEERING_AGENTS_TEMPORAL_NAMESPACE: default
+  ENGINEERING_AGENTS_SANDBOX_BACKEND: kubernetes
+  ENGINEERING_AGENTS_SANDBOX_NAMESPACE: engineering-agents-sandbox
+  ENGINEERING_AGENTS_SANDBOX_REGISTRY: ""
+  ENGINEERING_AGENTS_SANDBOX_CONCURRENCY: "4"
+  ENGINEERING_AGENTS_LLM_PROVIDER: openai_compat
+  ENGINEERING_AGENTS_MODEL_STRONG: qwen3-coder:30b
+  ENGINEERING_AGENTS_MODEL_FAST: qwen3-coder:30b
+  ENGINEERING_AGENTS_METRICS_PORT: "9100"
+  ENGINEERING_AGENTS_API_METRICS_PUBLIC: "false"
+  ENGINEERING_AGENTS_LOG_JSON: "true"
+  ENGINEERING_AGENTS_OTEL_ENDPOINT: ""
+  ENGINEERING_AGENTS_CORS_ORIGINS: ""
+---
+# Created out of band (kubectl create secret generic engineering-agents-secrets --from-env-file=..., or the External Secrets
+# Operator from Azure Key Vault, see overlays/azure). Keys:
+#   ENGINEERING_AGENTS_DATABASE_URL       postgresql://...?sslmode=require
+#   ENGINEERING_AGENTS_API_KEYS           key:role,...  (viewer, operator, admin)
+#   ENGINEERING_AGENTS_OPENAI_BASE_URL    the model server (Ollama / vLLM, OpenAI-compatible)
+#   ENGINEERING_AGENTS_OPENAI_API_KEY     its key, if it needs one

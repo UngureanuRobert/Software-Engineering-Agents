@@ -1,0 +1,133 @@
+# Workflows + agent activities: no Kubernetes API access, no Docker, no service account token.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: engineering-agents-worker
+  namespace: engineering-agents
+  labels: {app.kubernetes.io/name: engineering-agents-worker, app.kubernetes.io/part-of: engineering-agents}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: engineering-agents-worker}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: engineering-agents-worker, app.kubernetes.io/part-of: engineering-agents}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9100"}
+    spec:
+      serviceAccountName: engineering-agents
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: engineering-agents/worker:1.0.0
+          command: ["engineering-agents", "worker", "--queues", "workflows,agents"]
+          ports:
+            - {name: metrics, containerPort: 9100}
+          envFrom:
+            - configMapRef: {name: engineering-agents-config}
+            - secretRef: {name: engineering-agents-secrets}
+          env:
+            - name: ENGINEERING_AGENTS_WORKER_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: engineering-agents-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 2Gi}
+---
+# Sandbox activities: starts one Job per command in engineering-agents-sandbox (and nothing else).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: engineering-agents-sandbox-worker
+  namespace: engineering-agents
+  labels: {app.kubernetes.io/name: engineering-agents-sandbox-worker, app.kubernetes.io/part-of: engineering-agents}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: engineering-agents-sandbox-worker}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: engineering-agents-sandbox-worker, app.kubernetes.io/part-of: engineering-agents}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9100"}
+    spec:
+      serviceAccountName: engineering-agents-sandbox-runner
+      terminationGracePeriodSeconds: 360
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: engineering-agents/worker:1.0.0
+          command: ["engineering-agents", "worker", "--queues", "sandbox"]
+          ports:
+            - {name: metrics, containerPort: 9100}
+          envFrom:
+            - configMapRef: {name: engineering-agents-config}
+            - secretRef: {name: engineering-agents-secrets}
+          env:
+            - name: ENGINEERING_AGENTS_WORKER_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: engineering-agents-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 2Gi}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: engineering-agents-worker
+  namespace: engineering-agents
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: engineering-agents-worker}
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: engineering-agents-sandbox-worker
+  namespace: engineering-agents
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: engineering-agents-sandbox-worker}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 60}

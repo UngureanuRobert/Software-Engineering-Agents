@@ -122,6 +122,9 @@ def bench_run(
     async def main() -> None:
         if engine == "temporal":
             from engineering_agents.engine.temporal.client import TemporalDriver
+            from engineering_agents.observability.setup import configure_tracing
+
+            configure_tracing(settings, "engineering-agents-bench")  # the workflow spans get their root (StartWorkflow) here
 
             driver: TaskDriver = await TemporalDriver.connect(settings)
         else:
@@ -171,6 +174,7 @@ def bench_review(
     backend: str = typer.Option(None, help="sandbox backend override"),
     concurrency: int = typer.Option(2),
     label: str = typer.Option(""),
+    output: Path = typer.Option(None, help="results file (default evals/reports/runs/<run-id>.json)"),
 ) -> None:
     """Review benchmark: changes with seeded defects (and clean ones) judged by the Review and Security agents."""
     from engineering_agents.engine.runtime import build_runtime
@@ -186,7 +190,13 @@ def bench_review(
         runtime = build_runtime(settings, sandbox=_backend(settings))
     run = asyncio.run(
         run_review_benchmark(
-            runtime, ids=ids or None, judges=chosen, label=label, concurrency=concurrency, progress=typer.echo
+            runtime,
+            ids=ids or None,
+            judges=chosen,
+            label=label,
+            concurrency=concurrency,
+            output=output,
+            progress=typer.echo,
         )
     )
     typer.echo(json.dumps(run["summary"], indent=2))
@@ -278,7 +288,10 @@ def api(host: str = "0.0.0.0", port: int = 8000) -> None:  # noqa: S104 - contai
     """Run the control API."""
     import uvicorn
 
-    uvicorn.run("engineering_agents.api.app:create_app", factory=True, host=host, port=port, proxy_headers=True)
+    from engineering_agents.observability.setup import configure_logging
+
+    configure_logging(get_settings())
+    uvicorn.run("engineering_agents.api.app:create_app", factory=True, host=host, port=port, proxy_headers=True, log_config=None)
 
 
 @app.command("demo")

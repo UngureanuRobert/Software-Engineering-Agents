@@ -15,7 +15,18 @@ from engineering_agents.repo.gitutil import Git, apply_patch, init_bare, remove_
 TARGETS_DIR = ROOT / "targets"
 WHEELHOUSE_DIR = TARGETS_DIR / "wheelhouse"
 IGNORED = shutil.ignore_patterns(
-    "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "*.pyc", "*.db", ".coverage", "invoices", "*.egg-info"
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    "*.pyc",
+    "*.db",
+    ".coverage",
+    "invoices",
+    "*.egg-info",
+    ".venv",
+    "venv",
+    "node_modules",
 )
 
 
