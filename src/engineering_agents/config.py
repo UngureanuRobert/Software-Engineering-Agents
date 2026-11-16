@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,7 +34,8 @@ class Settings(BaseSettings):
     env: Literal["dev", "test", "prod"] = "dev"
 
     # state
-    database_url: str = "postgresql://engineering-agents:engineering-agents@localhost:5434/engineering-agents"
+    database_url: str = Field(default="", description="empty: the compose database on localhost:5434")
+    db_password: str = Field(default="engineering-agents", description="used only to build the default database_url")
     data_dir: Path = ROOT / ".agents"
     repo_store_url: str = Field(default="", description="empty: <data_dir>/repos on a shared filesystem")
     artifact_dir: Path | None = None
@@ -83,6 +84,10 @@ class Settings(BaseSettings):
     # API
     api_keys: str = Field(default="", description="comma separated key:role pairs; roles viewer, operator, admin")
     cors_origins: str = "http://localhost:5173"
+    dashboard_dir: Path = ROOT / "dashboard" / "dist"
+    import_roots: str = Field(
+        default="", description="comma separated directories the API may import repositories from (default targets/)"
+    )
 
     # delivery
     github_token: str = ""
@@ -96,6 +101,12 @@ class Settings(BaseSettings):
 
     budgets: Budgets = Field(default_factory=Budgets)
 
+    @model_validator(mode="after")
+    def _default_database_url(self) -> Settings:
+        if not self.database_url:
+            self.database_url = f"postgresql://engineering-agents:{self.db_password}@localhost:5434/engineering-agents"
+        return self
+
     @property
     def repos_dir(self) -> Path:
         return self.data_dir / "repos"
@@ -107,6 +118,10 @@ class Settings(BaseSettings):
     @property
     def artifacts_dir(self) -> Path:
         return self.artifact_dir or self.data_dir / "artifacts"
+
+    def allowed_import_roots(self) -> list[Path]:
+        roots = [Path(p.strip()) for p in self.import_roots.split(",") if p.strip()]
+        return [r.resolve() for r in roots] or [(ROOT / "targets").resolve()]
 
     def role_keys(self) -> dict[str, str]:
         keys: dict[str, str] = {}

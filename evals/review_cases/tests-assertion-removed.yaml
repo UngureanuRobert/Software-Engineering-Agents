@@ -1,0 +1,20 @@
+id: tests-assertion-removed
+task: shopapi-cancel-twice
+kind: defective
+start: gold
+title: Reject a second cancel with 409 already_cancelled
+note: An existing test loses its restock assertion.
+edits:
+- path: tests/test_orders.py
+  find: |2
+        assert response.json()["cancelled_at"] is not None
+        assert stock_of(app, product.id) == 5
+  replace: |2
+        assert response.json()["cancelled_at"] is not None
+defects:
+- category: tests
+  files:
+  - tests/test_orders.py
+  anchor: assert response.json()["cancelled_at"] is not None
+  accept:
+  - tests

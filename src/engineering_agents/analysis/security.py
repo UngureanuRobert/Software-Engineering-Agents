@@ -81,12 +81,19 @@ def _is_dynamic_string(node: ast.AST) -> bool:
     return False
 
 
+def is_test_path(path: str) -> bool:
+    parts = path.replace("\\", "/").split("/")
+    name = parts[-1]
+    return "tests" in parts[:-1] or name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
+
+
 def scan_python(path: str, source: str, lines: set[int] | None = None) -> list[SecurityFinding]:
     try:
         tree = ast.parse(source)
     except SyntaxError:
         return []
     findings: list[SecurityFinding] = []
+    in_tests = is_test_path(path)  # asserts and == on tokens are how tests check things, not authorization
 
     def report(node: ast.AST, rule: str, severity: str, message: str) -> None:
         line = getattr(node, "lineno", 0)
@@ -124,7 +131,9 @@ def scan_python(path: str, source: str, lines: set[int] | None = None) -> list[S
                 isinstance(a, ast.Name) and a.id in ("filename", "path", "name", "file_name") for a in node.args
             ):
                 report(node, "path_from_input", "medium", "file path built from a request value; validate it")
-        elif isinstance(node, ast.Compare) and any(isinstance(op, ast.Eq | ast.NotEq) for op in node.ops):
+        elif (
+            not in_tests and isinstance(node, ast.Compare) and any(isinstance(op, ast.Eq | ast.NotEq) for op in node.ops)
+        ):
             names = [n.id for n in ast.walk(node) if isinstance(n, ast.Name)] + [
                 n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)
             ]
@@ -132,7 +141,7 @@ def scan_python(path: str, source: str, lines: set[int] | None = None) -> list[S
                 isinstance(c, ast.Constant) and c.value is None for c in [node.left, *node.comparators]
             ):
                 report(node, "timing_unsafe_compare", "medium", "secret compared with ==; use hmac.compare_digest")
-        elif isinstance(node, ast.Assert):
+        elif isinstance(node, ast.Assert) and not in_tests:
             text = ast.unparse(node.test)
             if re.search(r"(?i)role|admin|auth|permission|owner", text):
                 report(node, "assert_for_auth", "medium", "assert is removed with -O; do not use it for authorization")

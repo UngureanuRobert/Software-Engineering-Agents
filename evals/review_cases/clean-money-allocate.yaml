@@ -1,0 +1,8 @@
+id: clean-money-allocate
+task: ledger-money-allocate
+kind: clean
+start: gold
+title: Add Money.allocate with the largest remainder method
+note: The reference fix with its regression test.
+edits: []
+defects: []

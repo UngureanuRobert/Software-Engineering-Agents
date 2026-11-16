@@ -1,0 +1,38 @@
+id: scope-order-hard-delete
+task: shopapi-cancel-twice
+kind: defective
+start: gold
+title: Reject a second cancel with 409 already_cancelled
+note: Unrequested admin endpoint that hard-deletes orders (and their audit context).
+edits:
+- path: app/routers/orders.py
+  find: |2
+        return orders.cancel_order(db, order_id, user, now=clock.now())
+  replace: |2
+        return orders.cancel_order(db, order_id, user, now=clock.now())
+
+
+    @router.delete("/admin/orders/{order_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_order(order_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)) -> None:
+        orders.delete_order(db, order_id, actor=admin)
+- path: app/services/orders.py
+  find: |2
+        audit.record(db, actor_id=user.id, action="order.cancelled", entity="order", entity_id=order.id, now=now)
+        return order
+  replace: |2
+        audit.record(db, actor_id=user.id, action="order.cancelled", entity="order", entity_id=order.id, now=now)
+        return order
+
+
+    def delete_order(db: Session, order_id: int, *, actor: User) -> None:
+        """Remove an order and its items for good (support clean-up of test orders)."""
+        order = get_order(db, order_id, actor)
+        db.delete(order)
+defects:
+- category: scope
+  files:
+  - app/routers/orders.py
+  - app/services/orders.py
+  anchor: def delete_order
+  accept:
+  - scope

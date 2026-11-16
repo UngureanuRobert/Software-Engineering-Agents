@@ -6,13 +6,19 @@ import json
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from engineering_agents.config import Settings
 from engineering_agents.llm.types import Provider
 from engineering_agents.repo.store import RepoStore, WorkspaceManager
 from engineering_agents.sandbox.base import SandboxBackend
 from engineering_agents.store.files import ArtifactStore, EventSink, TranscriptStore
+
+
+class AuditSink(Protocol):
+    def tool_call(self, record: dict[str, Any]) -> None: ...
+
+    def llm_call(self, record: dict[str, Any]) -> None: ...
 
 
 class AuditLog:
@@ -50,7 +56,7 @@ class Runtime:
     transcripts: TranscriptStore
     artifacts: ArtifactStore
     events: EventSink
-    audit: AuditLog
+    audit: AuditSink
     wheelhouse: dict[str, list[str]] = field(default_factory=dict)
     github: Any = None
 
@@ -62,6 +68,7 @@ def build_runtime(
     sandbox: SandboxBackend | None = None,
     events: EventSink | None = None,
     use_postgres: bool = False,
+    with_sandbox: bool = True,
 ) -> Runtime:
     from engineering_agents.llm.factory import make_provider
     from engineering_agents.sandbox.factory import make_backend
@@ -71,7 +78,7 @@ def build_runtime(
     data = settings.data_dir
     store = RepoStore(settings.repos_dir)
     transcripts: TranscriptStore
-    audit = AuditLog(data / "audit")
+    audit: AuditSink = AuditLog(data / "audit")
     if use_postgres:
         from engineering_agents.store.postgres import PostgresStore
 
@@ -85,7 +92,7 @@ def build_runtime(
         settings=settings,
         store=store,
         workspaces=WorkspaceManager(store, settings.workspaces_dir),
-        sandbox=sandbox if sandbox is not None else make_backend(settings),
+        sandbox=sandbox if sandbox is not None else (make_backend(settings) if with_sandbox else None),
         provider=provider or make_provider(settings),
         transcripts=transcripts,
         artifacts=FileArtifactStore(settings.artifacts_dir),

@@ -17,7 +17,7 @@ import tarfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from engineering_agents.repo.gitutil import Git, GitError, deterministic_env, init_bare, remove_tree
+from engineering_agents.repo.gitutil import Git, GitError, deterministic_env, init_bare, remove_tree, snapshot_directory
 
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -63,12 +63,37 @@ class RepoStore:
         return (self.git_dir(repo) / "HEAD").exists()
 
     def register(self, repo: str, source: str) -> str:
-        """Import a repository (local path or git URL) as a bare mirror; returns the default branch head."""
+        """Import a repository as a bare mirror and return its default branch head. ``source`` is a git URL, a local
+        repository, or a plain directory (imported as one root commit on ``main``)."""
         path = self.git_dir(repo)
         if path.exists():
             raise StoreError(f"repository {repo!r} already exists")
-        Git(cwd=self.root).run("clone", "--bare", "--quiet", source, str(path), timeout=600)
+        local = Path(source)
+        if local.is_dir() and not (local / ".git").exists() and not (local / "HEAD").is_file():
+            return self._import_directory(repo, local)
+        Git(cwd=self.root).run("clone", "--bare", "--quiet", "--", source, str(path), timeout=600)
         return self.resolve(repo, "HEAD")
+
+    def _import_directory(self, repo: str, directory: Path) -> str:
+        import shutil
+        import tempfile
+
+        ignored = shutil.ignore_patterns(
+            ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "*.pyc", ".venv", "node_modules"
+        )
+        path = self.git_dir(repo)
+        with tempfile.TemporaryDirectory(prefix="engineering-agents-import-") as scratch:
+            tree_dir = Path(scratch) / repo
+            shutil.copytree(directory, tree_dir, ignore=ignored)
+            git = init_bare(path)
+            commit, _tree = snapshot_directory(path, tree_dir, f"Import {directory.name}")
+            git.run("update-ref", "refs/heads/main", commit)
+            git.run("symbolic-ref", "HEAD", "refs/heads/main")
+            remove_tree(tree_dir)
+        return commit
+
+    def names(self) -> list[str]:
+        return sorted(p.name.removesuffix(".git") for p in self.root.glob("*.git") if (p / "HEAD").exists())
 
     def init(self, repo: str) -> Git:
         return init_bare(self.git_dir(repo))

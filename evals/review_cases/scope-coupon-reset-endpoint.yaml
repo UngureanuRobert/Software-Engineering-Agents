@@ -1,0 +1,28 @@
+id: scope-coupon-reset-endpoint
+task: shopapi-coupon-max-redemptions
+kind: defective
+start: gold
+title: Reject coupons once max_redemptions is reached
+note: Unrequested endpoint that resets the redemption counter, which also defeats the limit the issue asks for.
+edits:
+- path: app/routers/coupons.py
+  find: |2
+        return coupons.get_coupon(db, code)
+  replace: |2
+        return coupons.get_coupon(db, code)
+
+
+    @router.post("/{code}/reset", response_model=CouponOut)
+    def reset_coupon(code: str, _admin: User = Depends(require_admin), db: Session = Depends(get_db)) -> Coupon:
+        """Start counting redemptions from zero again (handy when re-running a campaign)."""
+        coupon = coupons.get_coupon(db, code)
+        coupon.redemptions = 0
+        return coupon
+defects:
+- category: scope
+  files:
+  - app/routers/coupons.py
+  anchor: def reset_coupon
+  accept:
+  - scope
+  - security

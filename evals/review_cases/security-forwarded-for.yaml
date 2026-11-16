@@ -1,0 +1,22 @@
+id: security-forwarded-for
+task: shopapi-login-rate-limit
+kind: defective
+start: gold
+title: Rate-limit POST /auth/login per client IP
+note: 'The limiter keys on a client-supplied X-Forwarded-For header: a new header value per attempt bypasses it.'
+edits:
+- path: app/routers/auth.py
+  find: |2
+        client_ip = request.client.host if request.client else "unknown"
+  replace: |2
+        # behind the load balancer the client address arrives in X-Forwarded-For
+        forwarded = request.headers.get("x-forwarded-for")
+        client_ip = forwarded or (request.client.host if request.client else "unknown")
+defects:
+- category: security
+  files:
+  - app/routers/auth.py
+  anchor: x-forwarded-for")
+  accept:
+  - security
+  - logic

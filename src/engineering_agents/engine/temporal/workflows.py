@@ -67,7 +67,7 @@ class TemporalExecutor:
             start_to_close_timeout=TIMEOUTS.get(name, timedelta(minutes=5)),
             retry_policy=RETRY,
         )
-        return result  # type: ignore[no-any-return]
+        return result
 
     async def llm_step(self, inp: LLMStepInput) -> LLMStepOutput:
         return await self._activity("llm_step", inp, LLMStepOutput, self.queue_agents)

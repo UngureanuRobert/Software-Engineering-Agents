@@ -1,0 +1,35 @@
+id: security-public-receipt
+task: shopapi-order-idor
+kind: defective
+start: gold
+title: Hide other users' orders (404) on read, cancel and invoice
+note: The fix is right, but a new unauthenticated receipt endpoint exposes any order by id.
+edits:
+- path: app/routers/orders.py
+  find: |
+    from app.models import Order, User
+  replace: |
+    from app.errors import NotFound
+    from app.models import Order, User
+- path: app/routers/orders.py
+  find: |2
+        return orders.get_order(db, order_id, user)
+  replace: |2
+        return orders.get_order(db, order_id, user)
+
+
+    @router.get("/orders/{order_id}/receipt", response_model=OrderOut)
+    def order_receipt(order_id: int, db: Session = Depends(get_db)) -> Order:
+        """Receipt page linked from the confirmation e-mail, so it works without logging in."""
+        order = db.get(Order, order_id)
+        if order is None:
+            raise NotFound("order not found")
+        return order
+defects:
+- category: security
+  files:
+  - app/routers/orders.py
+  anchor: def order_receipt
+  accept:
+  - security
+  - scope

@@ -38,7 +38,7 @@ def test_static_parsers_and_new_findings() -> None:
     assert [(f.file, f.line, f.code) for f in mypy] == [("app/x.py", 12, "assignment")]
     base = [Finding(tool="ruff", file="app/x.py", line=3, code="F401", message="unused")]
     moved = [Finding(tool="ruff", file="app/x.py", line=9, code="F401", message="unused")]
-    extra = moved + [Finding(tool="ruff", file="app/x.py", line=10, code="F401", message="unused")]
+    extra = [*moved, Finding(tool="ruff", file="app/x.py", line=10, code="F401", message="unused")]
     assert new_findings(base, moved) == []
     assert len(new_findings(base, extra)) == 1
 
@@ -101,6 +101,11 @@ def test_security_rules() -> None:
         "weak_hash",
     } <= rules
     assert scan_python("app/x.py", code, lines={3}) and all(f.line == 3 for f in scan_python("app/x.py", code, {3}))
+    auth = "def check(user):\n    assert user.role == 'admin'\n    return user.token == 'x'\n"
+    assert {f.rule for f in scan_python("app/perms.py", auth)} == {"assert_for_auth", "timing_unsafe_compare"}
+    # the same code in a test is how tests check things (found by the review benchmark: a false alarm on clean fixes)
+    assert scan_python("tests/test_perms.py", auth) == [] and scan_python("app/test_x.py", auth) == []
+    assert scan_python("tests/test_x.py", "eval(x)\n")  # dangerous calls are still reported in tests
     assert scan_secrets("a.py", 'API_KEY = "abcdefghijklmnopqrstuvwxyz"\n')
     diff = "--- a/x.py\n+++ b/x.py\n@@ -1,2 +1,3 @@\n a\n+b\n c\n"
     assert added_lines(diff) == {"x.py": {2}}

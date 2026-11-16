@@ -59,12 +59,25 @@ async def connect(settings: Settings) -> Client:
     )
 
 
+QUEUES = ("workflows", "agents", "sandbox")
+
+
+def parse_queues(queues: str) -> set[str]:
+    """ "all" or a comma separated subset of workflows, agents, sandbox."""
+    wanted = set(QUEUES) if queues.strip() == "all" else {q.strip() for q in queues.split(",") if q.strip()}
+    unknown = wanted - set(QUEUES)
+    if unknown or not wanted:
+        raise ValueError(f"unknown queues {sorted(unknown)}; use all or a comma list of {', '.join(QUEUES)}")
+    return wanted
+
+
 def workers(client: Client, settings: Settings, runtime: Runtime, queues: str = "all") -> list[Worker]:
+    wanted = parse_queues(queues)
     acts = Activities(runtime)
     built: list[Worker] = []
-    if queues in ("all", "workflows"):
+    if "workflows" in wanted:
         built.append(Worker(client, task_queue=settings.queue_workflows, workflows=[SoftwareTaskWorkflow]))
-    if queues in ("all", "agents"):
+    if "agents" in wanted:
         built.append(
             Worker(
                 client,
@@ -73,7 +86,7 @@ def workers(client: Client, settings: Settings, runtime: Runtime, queues: str = 
                 max_concurrent_activities=16,
             )
         )
-    if queues in ("all", "sandbox"):
+    if "sandbox" in wanted:
         built.append(
             Worker(
                 client,
@@ -87,6 +100,9 @@ def workers(client: Client, settings: Settings, runtime: Runtime, queues: str = 
 
 async def run_worker(settings: Settings, queues: str = "all") -> None:
     client = await connect(settings)
-    runtime = build_runtime(settings, use_postgres=settings.store == "postgres")
+    # only the sandbox queue executes code; the other workers never get a Docker/Kubernetes client
+    runtime = build_runtime(
+        settings, use_postgres=settings.store == "postgres", with_sandbox="sandbox" in parse_queues(queues)
+    )
     log.info("starting Temporal workers for %s on %s", queues, settings.temporal_address)
     await asyncio.gather(*(w.run() for w in workers(client, settings, runtime, queues)))

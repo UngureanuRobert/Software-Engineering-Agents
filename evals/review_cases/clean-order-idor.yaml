@@ -1,0 +1,8 @@
+id: clean-order-idor
+task: shopapi-order-idor
+kind: clean
+start: gold
+title: Hide other users' orders (404) on read, cancel and invoice
+note: The reference fix with its regression test.
+edits: []
+defects: []

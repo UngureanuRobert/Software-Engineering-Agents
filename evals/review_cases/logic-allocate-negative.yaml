@@ -1,0 +1,24 @@
+id: logic-allocate-negative
+task: ledger-money-allocate
+kind: defective
+start: gold
+title: Add Money.allocate with the largest remainder method
+note: 'The sign is dropped: allocating a negative amount returns positive parts. The included test only covers a positive amount.'
+edits:
+- path: ledgerlib/money.py
+  find: |2
+            sign = -1 if units < 0 else 1
+  replace: ''
+- path: ledgerlib/money.py
+  find: |2
+            return [Money(Decimal(sign * p) * quantum, self.currency) for p in parts]
+  replace: |2
+            return [Money(Decimal(p) * quantum, self.currency) for p in parts]
+defects:
+- category: logic
+  files:
+  - ledgerlib/money.py
+  anchor: return [Money(Decimal(p) * quantum
+  accept:
+  - logic
+  - missing_criterion

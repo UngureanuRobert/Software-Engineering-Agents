@@ -48,7 +48,8 @@ class TemporalEngine:
         return self.client.get_workflow_handle(workflow_id(task_id))
 
     async def state(self, task_id: str) -> dict[str, Any] | None:
-        return await self.handle(task_id).query(SoftwareTaskWorkflow.state)  # type: ignore[no-any-return]
+        state: dict[str, Any] | None = await self.handle(task_id).query(SoftwareTaskWorkflow.state)
+        return state
 
     async def approve(self, task_id: str, approval_id: str, *, by: str, reason: str = "", approve: bool = True) -> None:
         await self.handle(task_id).signal(

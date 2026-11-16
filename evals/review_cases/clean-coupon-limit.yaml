@@ -1,0 +1,8 @@
+id: clean-coupon-limit
+task: shopapi-coupon-max-redemptions
+kind: clean
+start: gold
+title: Reject coupons once max_redemptions is reached
+note: The reference fix with its regression test.
+edits: []
+defects: []

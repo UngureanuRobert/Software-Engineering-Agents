@@ -1,0 +1,21 @@
+id: tests-regression-test-hollow
+task: shopapi-coupon-max-redemptions
+kind: defective
+start: gold
+title: Reject coupons once max_redemptions is reached
+note: 'The fix is right, but the regression test never exercises the limit: it passes on the old code too.'
+edits:
+- path: tests/test_coupons.py
+  find: |2
+        response = order(client, auth_headers, product.id, coupon="SAVE10")
+        assert response.status_code == 400
+        assert response.json()["error"]["message"] == "coupon fully redeemed"
+  replace: ''
+defects:
+- category: tests
+  files:
+  - tests/test_coupons.py
+  anchor: def test_coupon_redemption_limit
+  accept:
+  - tests
+  - missing_criterion

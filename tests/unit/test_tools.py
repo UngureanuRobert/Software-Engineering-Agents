@@ -82,7 +82,10 @@ async def test_patch_tool_checks_every_path(ctx) -> None:
     assert patch_paths(patch) == ["app/routes.py"]
     assert (await call(ctx(), "apply_patch", patch=patch)).denied
     # git apply needs at least one line of context
-    allowed = "--- a/app/pricing.py\n+++ b/app/pricing.py\n@@ -1,2 +1,2 @@\n-from decimal import Decimal\n+import decimal\n \n"
+    allowed = (
+        "--- a/app/pricing.py\n+++ b/app/pricing.py\n@@ -1,2 +1,2 @@\n"
+        "-from decimal import Decimal\n+import decimal\n \n"
+    )
     out = await call(ctx(), "apply_patch", patch=allowed)
     assert out.ok, out.content
 

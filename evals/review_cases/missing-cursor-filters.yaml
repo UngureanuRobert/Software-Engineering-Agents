@@ -1,0 +1,24 @@
+id: missing-cursor-filters
+task: shopapi-products-cursor
+kind: defective
+start: gold
+title: Cursor pagination for GET /products
+note: Cursor mode ignores the q/category/price filters (and counts every product).
+edits:
+- path: app/services/catalog.py
+  find: |2-
+        query = product_query(
+            q=q, category=category, min_price_cents=min_price_cents, max_price_cents=max_price_cents
+        )
+        total = db.scalar
+  replace: |2-
+        query = product_query()
+        total = db.scalar
+defects:
+- category: missing_criterion
+  files:
+  - app/services/catalog.py
+  anchor: query = product_query()
+  accept:
+  - missing_criterion
+  - logic

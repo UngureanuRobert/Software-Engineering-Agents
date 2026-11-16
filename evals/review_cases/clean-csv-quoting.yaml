@@ -1,0 +1,8 @@
+id: clean-csv-quoting
+task: ledger-csv-export-quoting
+kind: clean
+start: gold
+title: Quote CSV fields with the csv module
+note: The reference fix with its regression test.
+edits: []
+defects: []

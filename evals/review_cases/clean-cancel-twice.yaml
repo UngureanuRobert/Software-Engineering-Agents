@@ -1,0 +1,8 @@
+id: clean-cancel-twice
+task: shopapi-cancel-twice
+kind: clean
+start: gold
+title: Reject a second cancel with 409 already_cancelled
+note: The reference fix with its regression test.
+edits: []
+defects: []

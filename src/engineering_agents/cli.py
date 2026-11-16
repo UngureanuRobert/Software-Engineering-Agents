@@ -96,7 +96,7 @@ def bench_run(
 ) -> None:
     """Run the benchmark and evaluate every delivered patch with the hidden tests."""
     from engineering_agents.engine.runtime import build_runtime
-    from engineering_agents.evals.runner import BenchConfig, LocalDriver, run_benchmark
+    from engineering_agents.evals.runner import BenchConfig, LocalDriver, TaskDriver, run_benchmark
 
     settings = _settings(backend)
     sandbox = _backend(settings)
@@ -123,7 +123,7 @@ def bench_run(
         if engine == "temporal":
             from engineering_agents.engine.temporal.client import TemporalDriver
 
-            driver = await TemporalDriver.connect(settings)
+            driver: TaskDriver = await TemporalDriver.connect(settings)
         else:
             from engineering_agents.engine.local import LocalEngine
 
@@ -139,6 +139,12 @@ def bench_run(
         )
         typer.echo(json.dumps({k: v for k, v in run.summary.items() if k != "unresolved"}, indent=2))
         typer.echo(f"results: evals/reports/runs/{run.run_id}.json")
+        if settings.store == "postgres":
+            from engineering_agents.store.postgres import PostgresStore
+
+            pg = PostgresStore(settings.database_url, max_size=1)
+            pg.save_benchmark(run.model_dump(mode="json"), "finished" if run.finished_at else "interrupted")
+            pg.close()
 
     asyncio.run(main())
 
@@ -158,17 +164,32 @@ def bench_report(
 
 @bench.command("review")
 def bench_review(
-    backend: str = typer.Option(None),
+    ids: list[str] = typer.Option(None, "--id", help="run only these review cases"),
+    judges: str = typer.Option(
+        "reviewer,security,combined,deterministic", help="comma list; 'deterministic' alone needs no model"
+    ),
+    backend: str = typer.Option(None, help="sandbox backend override"),
+    concurrency: int = typer.Option(2),
     label: str = typer.Option(""),
 ) -> None:
-    """Review benchmark: patches with known defects (and clean ones) judged by the Review and Security agents."""
+    """Review benchmark: changes with seeded defects (and clean ones) judged by the Review and Security agents."""
     from engineering_agents.engine.runtime import build_runtime
     from engineering_agents.evals.review_bench import run_review_benchmark
 
+    chosen = tuple(j.strip() for j in judges.split(",") if j.strip())
     settings = _settings(backend)
-    runtime = build_runtime(settings, sandbox=_backend(settings))
-    result = asyncio.run(run_review_benchmark(runtime, label=label, progress=typer.echo))
-    typer.echo(json.dumps(result["summary"], indent=2))
+    if set(chosen) <= {"deterministic"}:
+        from engineering_agents.llm.fake import ScriptedProvider
+
+        runtime = build_runtime(settings, provider=ScriptedProvider(), sandbox=_backend(settings))
+    else:
+        runtime = build_runtime(settings, sandbox=_backend(settings))
+    run = asyncio.run(
+        run_review_benchmark(
+            runtime, ids=ids or None, judges=chosen, label=label, concurrency=concurrency, progress=typer.echo
+        )
+    )
+    typer.echo(json.dumps(run["summary"], indent=2))
 
 
 @task_cli.command("run")
@@ -245,7 +266,7 @@ def sandbox_build(profile: list[str] = typer.Option(["shopapi", "ledgerlib"])) -
 
 
 @app.command("worker")
-def worker(queues: str = typer.Option("all", help="all | workflows | agents | sandbox")) -> None:
+def worker(queues: str = typer.Option("all", help="all, or a comma list of workflows, agents, sandbox")) -> None:
     """Run a Temporal worker."""
     from engineering_agents.engine.temporal.worker import run_worker
 

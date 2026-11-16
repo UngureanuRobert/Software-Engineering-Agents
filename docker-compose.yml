@@ -1,0 +1,195 @@
+# Software Engineering Agents — Autonomous Software Engineering Team
+#   python scripts/init_env.py
+#   docker compose --profile sandbox build      # sandbox images (one per target repository)
+#   docker compose up -d --build                # PostgreSQL, Temporal, API + dashboard, workers
+#   docker compose --profile obs up -d          # + Prometheus, Grafana, Tempo
+name: engineering-agents
+
+x-engineering-agents-env: &engineering-agents-env
+  ENGINEERING_AGENTS_ENGINE: temporal
+  ENGINEERING_AGENTS_STORE: postgres
+  ENGINEERING_AGENTS_DATA_DIR: /data
+  ENGINEERING_AGENTS_DATABASE_URL: postgresql://engineering-agents:${ENGINEERING_AGENTS_DB_PASSWORD}@engineering-agents-db:5432/engineering-agents
+  ENGINEERING_AGENTS_TEMPORAL_ADDRESS: temporal:7233
+  ENGINEERING_AGENTS_SANDBOX_BACKEND: docker
+  ENGINEERING_AGENTS_SANDBOX_CONCURRENCY: ${ENGINEERING_AGENTS_SANDBOX_CONCURRENCY:-3}
+  ENGINEERING_AGENTS_LLM_PROVIDER: ${ENGINEERING_AGENTS_LLM_PROVIDER:-openai_compat}
+  ENGINEERING_AGENTS_MODEL_STRONG: ${ENGINEERING_AGENTS_MODEL_STRONG:-qwen3-coder:30b}
+  ENGINEERING_AGENTS_MODEL_FAST: ${ENGINEERING_AGENTS_MODEL_FAST:-qwen3-coder:30b}
+  ENGINEERING_AGENTS_OPENAI_BASE_URL: ${ENGINEERING_AGENTS_CONTAINER_OPENAI_BASE_URL:-http://host.docker.internal:11434/v1}
+  ENGINEERING_AGENTS_OPENAI_API_KEY: ${ENGINEERING_AGENTS_OPENAI_API_KEY:-ollama}
+  ENGINEERING_AGENTS_OPENAI_REASONING_EFFORT: ${ENGINEERING_AGENTS_OPENAI_REASONING_EFFORT:-}
+  ENGINEERING_AGENTS_OPENAI_TOOL_MODE: ${ENGINEERING_AGENTS_OPENAI_TOOL_MODE:-native}
+  ENGINEERING_AGENTS_GPU_COST_PER_HOUR: ${ENGINEERING_AGENTS_GPU_COST_PER_HOUR:-0}
+  ENGINEERING_AGENTS_API_KEYS: ${ENGINEERING_AGENTS_API_KEYS:-}
+  ENGINEERING_AGENTS_OTEL_ENDPOINT: ${ENGINEERING_AGENTS_OTEL_ENDPOINT:-}
+  ENGINEERING_AGENTS_METRICS_PORT: "9100"
+
+x-engineering-agents-image: &engineering-agents-build
+  context: .
+  dockerfile: infra/docker/engineering-agents.Dockerfile
+
+networks:
+  engineering-agents: {}
+  sandbox:
+    internal: true
+
+volumes:
+  engineering-agents-db-data:
+  engineering-agents-data:
+  temporal-data:
+  prometheus-data:
+  grafana-data:
+  tempo-data:
+
+services:
+  engineering-agents-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [engineering-agents]
+    environment:
+      POSTGRES_DB: engineering-agents
+      POSTGRES_USER: engineering-agents
+      POSTGRES_PASSWORD: ${ENGINEERING_AGENTS_DB_PASSWORD}
+    ports: ["5434:5432"]
+    volumes: [engineering-agents-db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U engineering-agents -d engineering-agents"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy: {resources: {limits: {memory: 512m}}}
+
+  temporal:
+    # Temporal's development server (single binary, SQLite persistence on a volume). Production uses the Temporal
+    # Helm chart on PostgreSQL or Temporal Cloud (see infra/kubernetes and docs/adr/001).
+    image: temporalio/temporal:1.10.1
+    restart: unless-stopped
+    networks: [engineering-agents]
+    entrypoint: ["temporal"]
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db", "--ui-ip", "0.0.0.0"]
+    ports: ["7233:7233", "8233:8233"]
+    volumes: [temporal-data:/data]
+    user: "0:0"
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    deploy: {resources: {limits: {memory: 768m}}}
+
+  # Only the sandbox worker and the evaluator talk to Docker, and only through this proxy (containers, images and
+  # archives; no exec, no swarm, no system calls). The proxy sits on an internal network.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    restart: unless-stopped
+    networks: [sandbox]
+    environment:
+      CONTAINERS: 1
+      IMAGES: 1
+      POST: 1
+      VOLUMES: 1
+      EXEC: 0
+      INFO: 1
+    volumes: [/var/run/docker.sock:/var/run/docker.sock:ro]
+
+  engineering-agents-migrate:
+    build: {<<: *engineering-agents-build, target: control}
+    image: engineering-agents/control:1.0.0
+    networks: [engineering-agents]
+    environment: *engineering-agents-env
+    command: ["engineering-agents", "migrate"]
+    depends_on:
+      engineering-agents-db: {condition: service_healthy}
+
+  engineering-agents-api:
+    build: {<<: *engineering-agents-build, target: control}
+    image: engineering-agents/control:1.0.0
+    restart: unless-stopped
+    networks: [engineering-agents, sandbox]
+    environment:
+      <<: *engineering-agents-env
+      DOCKER_HOST: tcp://docker-proxy:2375
+      ENGINEERING_AGENTS_WORKER_NAME: api
+    ports: ["8000:8000"]
+    volumes: [engineering-agents-data:/data]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      engineering-agents-migrate: {condition: service_completed_successfully}
+      temporal: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  engineering-agents-worker:
+    build: {<<: *engineering-agents-build, target: worker}
+    image: engineering-agents/worker:1.0.0
+    restart: unless-stopped
+    networks: [engineering-agents]
+    environment:
+      <<: *engineering-agents-env
+      ENGINEERING_AGENTS_WORKER_NAME: agents
+    command: ["engineering-agents", "worker", "--queues", "workflows,agents"]
+    volumes: [engineering-agents-data:/data]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      engineering-agents-migrate: {condition: service_completed_successfully}
+      temporal: {condition: service_healthy}
+
+  engineering-agents-sandbox-worker:
+    build: {<<: *engineering-agents-build, target: worker}
+    image: engineering-agents/worker:1.0.0
+    restart: unless-stopped
+    networks: [engineering-agents, sandbox]
+    environment:
+      <<: *engineering-agents-env
+      DOCKER_HOST: tcp://docker-proxy:2375
+      ENGINEERING_AGENTS_WORKER_NAME: sandbox
+    command: ["engineering-agents", "worker", "--queues", "sandbox"]
+    volumes: [engineering-agents-data:/data]
+    depends_on:
+      engineering-agents-migrate: {condition: service_completed_successfully}
+      temporal: {condition: service_healthy}
+
+  # ---- sandbox images (build only: docker compose --profile sandbox build) ------------------------------------
+  sandbox-shopapi:
+    profiles: [sandbox]
+    build: {context: ., dockerfile: sandbox/images/Dockerfile, args: {PROFILE: shopapi}}
+    image: engineering-agents-sandbox-shopapi:latest
+  sandbox-ledgerlib:
+    profiles: [sandbox]
+    build: {context: ., dockerfile: sandbox/images/Dockerfile, args: {PROFILE: ledgerlib}}
+    image: engineering-agents-sandbox-ledgerlib:latest
+
+  # ---- observability (docker compose --profile obs up -d) ------------------------------------------------------
+  prometheus:
+    profiles: [obs]
+    image: prom/prometheus:v3.2.1
+    networks: [engineering-agents]
+    volumes:
+      - ./infra/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports: ["9090:9090"]
+  tempo:
+    profiles: [obs]
+    image: grafana/tempo:2.7.2
+    networks: [engineering-agents]
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./infra/observability/tempo/tempo.yml:/etc/tempo.yml:ro
+      - tempo-data:/var/tempo
+    user: "0:0"
+  grafana:
+    profiles: [obs]
+    image: grafana/grafana:11.5.2
+    networks: [engineering-agents]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["3000:3000"]

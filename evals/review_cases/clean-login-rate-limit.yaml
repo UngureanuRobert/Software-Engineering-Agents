@@ -1,0 +1,8 @@
+id: clean-login-rate-limit
+task: shopapi-login-rate-limit
+kind: clean
+start: gold
+title: Rate-limit POST /auth/login per client IP
+note: The reference fix with its regression test.
+edits: []
+defects: []
