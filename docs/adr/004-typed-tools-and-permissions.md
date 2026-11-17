@@ -9,7 +9,8 @@ Agents read issue text and repository content written by other people. Any of it
 ## Decision
 - Agents only get typed tools (`engineering_agents.tools`). Read: `list_dir`, `read_file`, `search_code`, `find_symbol`,
   `outline`, `find_references`, `related_tests`, `rank_files`, `git_diff`, `git_log`. Write: `replace_in_file`,
-  `apply_patch`, `create_file`, `delete_file`, `add_dependency`. Execute (in the sandbox): `run_tests`, `run_lint`,
+  `apply_patch`, `create_file`, `delete_file`, `format_files` (formatter and safe lint fixes, run in the sandbox,
+  results written back), `add_dependency`. Execute (in the sandbox): `run_tests`, `run_lint`,
   `run_typecheck`. Each validates its arguments against a schema and returns bounded output.
 - `engineering_agents.tools.policy.AGENT_TOOLS` decides which agent gets which tool; the router refuses anything else and the
   refusal is a recorded policy denial. Review, security and analysis agents are read-only.

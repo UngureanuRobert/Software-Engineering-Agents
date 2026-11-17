@@ -19,7 +19,15 @@ from engineering_agents.analysis.failures import classify_report, fingerprint, i
 from engineering_agents.analysis.junit import TestReport, parse_junit
 from engineering_agents.analysis.pyindex import RepoIndex, is_test_file
 from engineering_agents.analysis.security import touches_sensitive_area
-from engineering_agents.analysis.static import Finding, new_findings, parse_format_check, parse_mypy, parse_ruff_json, relativize
+from engineering_agents.analysis.static import (
+    Finding,
+    is_style,
+    new_findings,
+    parse_format_check,
+    parse_mypy,
+    parse_ruff_json,
+    relativize,
+)
 from engineering_agents.domain.models import Failure, FailureClass, StageResult, ValidationReport
 from engineering_agents.engine.messages import ChecksIn, ChecksOut
 from engineering_agents.sandbox.base import REPORTS_DIR, Limits, SandboxRequest, SandboxResult
@@ -313,12 +321,18 @@ async def _validate(c: Checker) -> ChecksOut:
                     )
                 )
 
-    # 5. diff-aware static checks
+    # 5. diff-aware static checks (style rules are warnings, see engineering_agents.analysis.static.is_style)
+    static_warnings: list[str] = []
     if compiled.exit_code == 0:
         findings = await c.static()
         baseline_static = [_from_key(k) for k in (baseline.static_findings if baseline else [])]
         introduced = new_findings(baseline_static, findings)
-        c.stage("static", not introduced, f"{len(introduced)} new findings (ruff, mypy)")
+        warnings = [f for f in introduced if is_style(f)]
+        introduced = [f for f in introduced if not is_style(f)]
+        static_warnings.extend(f.render() for f in warnings)
+        c.stage(
+            "static", not introduced, f"{len(introduced)} new findings (ruff, mypy), {len(warnings)} style warnings"
+        )
         for finding in introduced:
             c.failures.append(
                 Failure(
@@ -416,7 +430,10 @@ async def _validate(c: Checker) -> ChecksOut:
         passed_tests=report_full.passed if report_full else 0,
         new_tests=new_test_ids,
         fail_to_pass=fail_to_pass,
-        static_findings=[f.reason for f in c.failures if f.classification == FailureClass.STATIC][:30],
+        static_findings=(
+            [f.reason for f in c.failures if f.classification == FailureClass.STATIC]
+            + [f"warning (style): {w}" for w in static_warnings]
+        )[:40],
         approvals_needed=approvals,
         diff_flags=flags_out,
         changed_files=changed,

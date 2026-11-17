@@ -113,3 +113,23 @@ def test_every_agent_tool_exists() -> None:
     for spec in REGISTRY.values():
         schema = spec.schema()
         assert schema["name"] == spec.name and schema["parameters"]["type"] == "object"
+
+
+async def test_format_files_fixes_in_the_sandbox_and_reports_the_rest(ctx, tmp_path) -> None:
+    # found on the first GPU run: a local model spent its whole step budget fixing long lines one edit at a time
+    from engineering_agents.sandbox.local import LocalBackend
+
+    c = ctx("test_engineer", scope=Scope(tests_only=True))
+    c.sandbox = LocalBackend(allow=True)
+    messy = (
+        "import os\nimport sys\n\n\ndef test_x():\n    values=[1,2,3]\n    for i in range(3): pass\n"
+        "    assert values==[1,2,3]\n"
+    )
+    created = await call(c, "create_file", path="tests/test_messy.py", content=messy)
+    c.tree = created.tree_out
+    out = await call(c, "format_files", paths=["tests/test_messy.py"])
+    assert out.ok and out.changed, out.content
+    fixed = (c.workspace.path / "tests" / "test_messy.py").read_text(encoding="utf-8")
+    assert "import os" not in fixed and "values = [1, 2, 3]" in fixed  # unused imports removed, code formatted
+    # the test engineer may not reformat application code
+    assert (await call(c, "format_files", paths=["app/pricing.py"])).denied

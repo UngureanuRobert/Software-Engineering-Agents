@@ -170,3 +170,17 @@ def test_is_test_file(path: str) -> None:
     from engineering_agents.analysis.pyindex import is_test_file
 
     assert is_test_file(path)
+
+
+def test_style_findings_are_warnings_and_correctness_findings_block() -> None:
+    from engineering_agents.analysis.static import Finding, is_style
+
+    def ruff(code: str, file: str = "app/x.py") -> Finding:
+        return Finding(tool="ruff", file=file, code=code, message="m")
+
+    # found on the first GPU run: a correct, fully tested fix stayed undeliverable because of line length and
+    # import order in a new test file
+    assert all(is_style(ruff(c)) for c in ("E501", "I001", "F401", "B007", "UP035", "W291"))
+    assert is_style(ruff("B011", "tests/test_x.py")) and not is_style(ruff("B011", "app/x.py"))
+    assert not any(is_style(ruff(c)) for c in ("F821", "F811", "E999", "B006", "B023", "E722"))
+    assert not is_style(Finding(tool="mypy", file="app/x.py", code="arg-type", message="m"))

@@ -10,6 +10,10 @@ A model will happily report that its change works. Reviews by another model shar
   syntax, targeted tests, the full suite, fail-to-pass (new tests must fail on the base commit and pass on the
   change), diff-aware lint and type check, diff checks (tampering with existing tests, protected paths, scope,
   dependency changes that need approval) and behavioural probes.
+- Static checks are diff-aware and split by what they mean: correctness findings (syntax, undefined or redefined
+  names, likely bugs, type errors) block; style findings (line length, import order, unused imports or loop
+  variables, modernisations) are warnings passed to the reviewer and written into the PR. Decided after the first
+  model runs: a correct, fully tested fix stayed undeliverable because of line length in a new test file.
 - The final validation runs in a clean sandbox from the delivered tree.
 - The benchmark scores with *hidden* tests the agents never see: they are added to the evaluation archive only,
   never to a workspace, a repository or an image (`tests/unit/test_catalog_and_scoring.py` checks it).

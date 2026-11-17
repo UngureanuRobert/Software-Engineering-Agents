@@ -17,6 +17,25 @@ _MYPY = re.compile(
 _FORMAT = re.compile(r"^Would reformat: (?P<file>.+)$")
 
 
+# Lint rules about style rather than correctness: reported as warnings (to the reviewer and in the PR), never a
+# reason to reject a change on their own. Everything else — syntax, undefined or redefined names, likely bugs, type
+# errors — blocks. Test files also get the assertion-style rules.
+STYLE_CODES = {"E501", "E711", "E712", "E731", "E741", "F401", "F541", "F841", "I001", "I002", "B007"}
+STYLE_PREFIXES = ("W", "UP")
+STYLE_IN_TESTS = {"B011", "B017", "B018", "E402"}
+
+
+def is_style(finding: Finding) -> bool:
+    if finding.tool != "ruff":
+        return False
+    code = finding.code
+    if code in STYLE_CODES or code.startswith(STYLE_PREFIXES):
+        return True
+    parts = finding.file.replace("\\", "/").split("/")
+    in_tests = "tests" in parts[:-1] or parts[-1].startswith("test_") or parts[-1] == "conftest.py"
+    return in_tests and code in STYLE_IN_TESTS
+
+
 class Finding(BaseModel):
     tool: Tool
     file: str

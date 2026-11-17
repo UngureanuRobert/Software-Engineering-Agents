@@ -17,8 +17,16 @@ from engineering_agents.analysis.static import parse_format_check, parse_mypy, p
 from engineering_agents.repo.gitutil import GitError
 from engineering_agents.repo.gitutil import apply_patch as git_apply
 from engineering_agents.repo.store import StoreError
-from engineering_agents.sandbox.base import Limits, SandboxRequest, SandboxResult
-from engineering_agents.sandbox.commands import JUNIT_PATH, CommandError, mypy_cmd, pytest_cmd, ruff_check_cmd, ruff_format_check_cmd
+from engineering_agents.sandbox.base import REPORTS_DIR, Limits, SandboxRequest, SandboxResult
+from engineering_agents.sandbox.commands import (
+    JUNIT_PATH,
+    CommandError,
+    check_path,
+    mypy_cmd,
+    pytest_cmd,
+    ruff_check_cmd,
+    ruff_format_check_cmd,
+)
 from engineering_agents.tools.base import PolicyDenied, ToolContext, ToolOutput, tool
 
 SKIP_PARTS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".engineering-agents-reports"}
@@ -464,6 +472,65 @@ async def run_lint(ctx: ToolContext, args: LintArgs) -> ToolOutput:
     findings = relativize(parse_ruff_json(check.stdout), check.workdir) + parse_format_check(fmt.stdout)
     text = "\n".join(f.render() for f in findings[:80]) or "no lint or format findings"
     return ToolOutput(ok=not findings, content=text, sandbox_runs=2, sandbox_seconds=check.duration_s + fmt.duration_s)
+
+
+class FormatArgs(BaseModel):
+    paths: list[str] = Field(min_length=1, max_length=20, description="the Python files you changed")
+
+
+# Runs in the sandbox: ruff's safe fixes and the formatter on the given files (with the repository's own ruff
+# configuration), copies the results where the backend collects them, then prints what is still left as JSON.
+FORMAT_SCRIPT = """
+import pathlib, shutil, subprocess, sys
+paths = sys.argv[1:]
+subprocess.run([sys.executable, "-m", "ruff", "check", "--no-cache", "--fix", "--exit-zero", "--quiet", *paths])
+subprocess.run([sys.executable, "-m", "ruff", "format", "--no-cache", "--quiet", *paths])
+for p in paths:
+    dest = pathlib.Path(".engineering-agents-reports/fixed") / p
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(p, dest)
+subprocess.run([sys.executable, "-m", "ruff", "check", "--no-cache", "--output-format=json", "--exit-zero", *paths])
+"""
+
+
+@tool(
+    "format_files",
+    "Format Python files and apply ruff's safe fixes (imports, unused imports, quotes, ...) in the sandbox; the files "
+    "are updated in place. Returns the findings that still need a manual fix. Use it before run_lint.",
+    FormatArgs,
+    "write",
+)
+async def format_files(ctx: ToolContext, args: FormatArgs) -> ToolOutput:
+    _sync(ctx)
+    paths = [p.replace("\\", "/") for p in args.paths if p.endswith(".py")]
+    if not paths:
+        return ToolOutput(ok=False, content="give the Python files to format (.py)", error="no_files")
+    for rel in paths:
+        if not ctx.workspace.resolve_path(rel, for_write=True).is_file():
+            return ToolOutput(ok=False, content=f"{rel} does not exist", error="not_found")
+    collect = [f"{REPORTS_DIR}/fixed/{p}" for p in paths]
+    result = await _sandbox(ctx, ["python", "-c", FORMAT_SCRIPT, *map(check_path, paths)], collect=collect)
+    changed = []
+    for rel, name in zip(paths, collect, strict=True):
+        data = result.collected.get(name)
+        if data is None:
+            continue
+        target = ctx.workspace.resolve_path(rel, for_write=True)
+        if target.read_bytes() != data:
+            target.write_bytes(data)
+            changed.append(rel)
+    tree = _checkpoint(ctx, "format " + ", ".join(changed)) if changed else ctx.tree
+    remaining = relativize(parse_ruff_json(result.stdout), result.workdir)
+    text = (f"formatted {', '.join(changed)}" if changed else "nothing to change") + "\n"
+    text += "\n".join(f.render() for f in remaining[:60]) or "no lint findings left"
+    return ToolOutput(
+        ok=result.exit_code == 0 and len(result.collected) == len(paths),
+        content=text,
+        changed=bool(changed),
+        tree_out=tree,
+        sandbox_runs=1,
+        sandbox_seconds=result.duration_s,
+    )
 
 
 class NoArgs(BaseModel):

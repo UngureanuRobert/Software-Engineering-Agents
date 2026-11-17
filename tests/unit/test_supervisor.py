@@ -194,6 +194,28 @@ def test_repeated_failure_triggers_replan_then_escalation() -> None:
     assert kinds(state).count("plan") >= 2
 
 
+def test_one_rule_broken_on_several_lines_is_one_failure_round() -> None:
+    # found on the first GPU run: three B007 findings in one new test file share a fingerprint (line numbers are
+    # normalised); counted per occurrence they looked like a failure that survived three repairs, and the
+    # supervisor replanned after a single validation instead of sending the tests back to Test Engineering
+    state = new_state()
+    lint = [
+        Failure(
+            fingerprint="b007",
+            stage="static",
+            file="tests/test_new.py",
+            line=line,
+            classification=FailureClass.STATIC,
+            message="B007",
+        )
+        for line in (21, 51, 102)
+    ]
+    command = _to_validation(state, report(False, lint))
+    assert isinstance(command, sv.RunNodes)
+    assert [n.kind for n in command.nodes] == [NodeKind.WRITE_TESTS]
+    assert state.failure_history["b007"] == 1 and state.usage.plan_revisions == 0
+
+
 def test_review_changes_then_approval_gate() -> None:
     state = new_state()
     ok = report(True, approvals=["schema_migration"])

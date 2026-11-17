@@ -12,7 +12,7 @@ from pathlib import Path
 import typer
 
 from engineering_agents.config import ROOT, Settings, get_settings
-from engineering_agents.domain.models import Mode, TaskSpecInput
+from engineering_agents.domain.models import BudgetLimits, Mode, TaskSpecInput
 
 app = typer.Typer(no_args_is_help=True, help="Software Engineering Agents - autonomous software engineering team")
 bench = typer.Typer(no_args_is_help=True, help="Benchmark: harness self-test, runs, reports")
@@ -113,6 +113,7 @@ def bench_run(
         provider=settings.llm_provider,
         model_strong=settings.model_strong if mode not in (Mode.ORACLE, Mode.NOOP) else "",
         model_fast=settings.model_fast if mode not in (Mode.ORACLE, Mode.NOOP) else "",
+        budgets=BudgetLimits(**settings.budgets.model_dump()),
     )
     if mode in (Mode.ORACLE, Mode.NOOP):
         from engineering_agents.llm.fake import ScriptedProvider
@@ -227,7 +228,14 @@ def task_run(
     engine = LocalEngine(runtime)
     task_id = f"task-{abs(hash(text)) % 10**8:08d}"
     spec = TaskSpecInput(
-        task_id=task_id, repo=repo, base_ref=base, issue=text, mode=mode, profile=profile, demo_inject_fault=demo_fault
+        task_id=task_id,
+        repo=repo,
+        base_ref=base,
+        issue=text,
+        mode=mode,
+        profile=profile,
+        demo_inject_fault=demo_fault,
+        budgets=BudgetLimits(**settings.budgets.model_dump()),
     )
 
     async def main() -> None:

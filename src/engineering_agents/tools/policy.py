@@ -21,7 +21,7 @@ READ = {
     "git_diff",
     "git_log",
 }
-EDIT = {"replace_in_file", "apply_patch", "create_file", "delete_file"}
+EDIT = {"replace_in_file", "apply_patch", "create_file", "delete_file", "format_files"}
 
 AGENT_TOOLS: dict[str, set[str]] = {
     "intake": {"list_dir", "read_file", "search_code", "rank_files"},

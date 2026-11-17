@@ -18,7 +18,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 
-from engineering_agents.domain.models import Mode, Outcome, TaskSpecInput, TaskState
+from engineering_agents.domain.models import BudgetLimits, Mode, Outcome, TaskSpecInput, TaskState
 from engineering_agents.evals.harness import HIDDEN_DIR, forbidden_matches, run_pytest
 from engineering_agents.evals.scoring import TaskResult, summarize
 from engineering_agents.evals.targets import build_task_repository
@@ -41,6 +41,7 @@ class BenchConfig(BaseModel):
     provider: str = ""
     model_strong: str = ""
     model_fast: str = ""
+    budgets: BudgetLimits = Field(default_factory=BudgetLimits, description="per-task budgets, the same for every task")
 
 
 class BenchRun(BaseModel):
@@ -253,6 +254,7 @@ async def run_benchmark(
                     profile=task.repo,
                     oracle_patch=task.gold_patch.read_text(encoding="utf-8") if task.gold_patch else None,
                     oracle_outcome=task.expected_outcome,
+                    budgets=config.budgets,
                 )
                 state = await driver.run(spec, task)
                 describe(task, state, store, result)

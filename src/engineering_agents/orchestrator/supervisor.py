@@ -606,9 +606,10 @@ def apply(state: TaskState, result: NodeResult, now: datetime) -> list[Event]:
             state.lanes = {}
     elif kind in (NodeKind.VALIDATE, NodeKind.FULL_VALIDATION) and out.get("report"):
         report = ValidationReport.model_validate(out["report"])
-        for failure in report.failures:
-            if failure.classification not in IGNORED:
-                state.failure_history[failure.fingerprint] = state.failure_history.get(failure.fingerprint, 0) + 1
+        # count validation rounds, not occurrences: the same rule broken on three lines of one file shares a
+        # fingerprint (line numbers are normalised) and must not look like a failure that survived three repairs
+        for fp in {f.fingerprint for f in report.failures if f.classification not in IGNORED}:
+            state.failure_history[fp] = state.failure_history.get(fp, 0) + 1
         if kind == NodeKind.VALIDATE:
             state.validation = report
         else:
