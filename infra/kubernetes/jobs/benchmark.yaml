@@ -1,0 +1,52 @@
+# A benchmark run inside the cluster: tasks run as Temporal workflows on the workers, every sandbox command and the
+# hidden-test evaluation run as Jobs in engineering-agents-sandbox. It uses the sandbox runner's service account (the evaluator
+# needs the sandbox) and writes its results to the shared volume and to PostgreSQL.
+#   kubectl create -f infra/kubernetes/jobs/benchmark.yaml          (edit args for the mode / suite / label)
+#   kubectl logs -n engineering-agents -f job/<name>
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: engineering-agents-bench-
+  namespace: engineering-agents
+  labels: {app.kubernetes.io/name: engineering-agents-bench, app.kubernetes.io/part-of: engineering-agents}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: engineering-agents-bench, app.kubernetes.io/part-of: engineering-agents}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: engineering-agents-sandbox-runner
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: bench
+          image: engineering-agents/control:1.0.0
+          command: ["engineering-agents", "bench", "run"]
+          args: ["--mode", "oracle", "--suite", "dev", "--engine", "temporal", "--concurrency", "3",
+                 "--label", "k8s", "--output", "/data/runs/oracle-k8s.json"]
+          envFrom:
+            - configMapRef: {name: engineering-agents-config}
+            - secretRef: {name: engineering-agents-secrets}
+          env:
+            - {name: ENGINEERING_AGENTS_WORKER_NAME, value: bench}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: engineering-agents-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 2Gi}

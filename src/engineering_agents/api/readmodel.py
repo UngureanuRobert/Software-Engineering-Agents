@@ -37,6 +37,7 @@ class ReadModel(Protocol):
     def ping(self) -> None: ...
     def close(self) -> None: ...
     def create(self, spec: dict[str, Any], *, created_by: str, workflow_id: str) -> None: ...
+    def discard(self, task_id: str) -> None: ...
     def list_tasks(self, *, status: str | None, repo: str | None, limit: int, offset: int) -> list[dict[str, Any]]: ...
     def get_task(self, task_id: str) -> dict[str, Any] | None: ...
     def status(self, task_id: str) -> str | None: ...
@@ -110,6 +111,15 @@ class FileReadModel:
         }
         (directory / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
 
+    def discard(self, task_id: str) -> None:
+        directory = self._dir(task_id)
+        if not (directory / "state.json").exists():  # only a task that never started
+            (directory / "meta.json").unlink(missing_ok=True)
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+
     def _load(self, directory: Path) -> dict[str, Any] | None:
         meta = self._json(directory / "meta.json") or {}
         state = self._json(directory / "state.json")
@@ -117,7 +127,7 @@ class FileReadModel:
             return None
         summary = _summary(meta, state)
         summary["updated_at"] = datetime.fromtimestamp(
-            max(p.stat().st_mtime for p in directory.iterdir()), UTC
+            max((p.stat().st_mtime for p in directory.iterdir()), default=0.0), UTC
         ).isoformat()
         summary["state"] = state
         return summary
@@ -235,6 +245,14 @@ class PostgresReadModel:
 
     def create(self, spec: dict[str, Any], *, created_by: str, workflow_id: str) -> None:
         self.pg.create_task(spec, created_by=created_by, workflow_id=workflow_id)
+
+    def discard(self, task_id: str) -> None:
+        with self.pg.tx() as conn:  # only a task that never started (no events)
+            conn.execute(
+                "DELETE FROM tasks WHERE task_id = %s AND status = 'created' "
+                "AND NOT EXISTS (SELECT 1 FROM task_events WHERE task_id = %s)",
+                (task_id, task_id),
+            )
 
     def list_tasks(self, *, status: str | None, repo: str | None, limit: int, offset: int) -> list[dict[str, Any]]:
         return [

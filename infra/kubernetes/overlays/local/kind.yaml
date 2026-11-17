@@ -1,0 +1,9 @@
+# kind cluster for the local overlay. kind's default network plugin does not enforce NetworkPolicy, and the
+# sandbox's isolation depends on it, so the cluster runs Calico instead:
+#   kind create cluster --name engineering-agents --config infra/kubernetes/overlays/local/kind.yaml
+#   kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.29.1/manifests/calico.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+  podSubnet: 192.168.0.0/16

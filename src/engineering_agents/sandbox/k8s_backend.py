@@ -17,11 +17,15 @@ from typing import Any
 
 from engineering_agents.sandbox.base import SandboxBackend, SandboxRequest, SandboxResult, SandboxUnavailable, add_files, bound
 
-MAX_ARCHIVE = 900_000
-COLLECT = re.compile(r"^@@Software Engineering Agents-COLLECT (\S+) (\S+)$", re.MULTILINE)
+MAX_ARCHIVE = 1_000_000  # a Secret holds at most 1 MiB; the archive is stored raw (base64 only in transit)
+# one marker per line; a trailing \r is tolerated (logs read through a Windows console)
+COLLECT = re.compile(r"^@@Software Engineering Agents-COLLECT (\S+) ([A-Za-z0-9+/=]+)\s*$", re.MULTILINE)
+STREAM = re.compile(r"^@@Software Engineering Agents-STREAM (stdout|stderr) ([A-Za-z0-9+/=]*)\s*$", re.MULTILINE)
 
 
-def job_manifest(name: str, request: SandboxRequest, image: str, secret_name: str) -> dict[str, Any]:
+def job_manifest(
+    name: str, request: SandboxRequest, image: str, secret_name: str, *, pull_policy: str = "IfNotPresent"
+) -> dict[str, Any]:
     limits = request.limits
     security = {
         "runAsNonRoot": True,
@@ -60,12 +64,11 @@ def job_manifest(name: str, request: SandboxRequest, image: str, secret_name: st
                         {
                             "name": "unpack",
                             "image": image,
+                            "imagePullPolicy": pull_policy,
                             "command": [
                                 "python",
                                 "-c",
-                                "import base64,io,tarfile;"
-                                "d=base64.b64decode(open('/input/archive').read());"
-                                "tarfile.open(fileobj=io.BytesIO(d)).extractall('/workspace', filter='data')",
+                                "import tarfile;tarfile.open('/input/archive').extractall('/workspace', filter='data')",
                             ],
                             "securityContext": security,
                             "volumeMounts": [
@@ -79,6 +82,7 @@ def job_manifest(name: str, request: SandboxRequest, image: str, secret_name: st
                         {
                             "name": "run",
                             "image": image,
+                            "imagePullPolicy": pull_policy,
                             "args": request.argv,
                             "workingDir": "/workspace",
                             "env": env,
@@ -101,6 +105,14 @@ def job_manifest(name: str, request: SandboxRequest, image: str, secret_name: st
     }
 
 
+def _ignore_missing(delete: Any) -> None:
+    try:
+        delete()
+    except Exception as exc:
+        if getattr(exc, "status", None) != 404:
+            raise
+
+
 class KubernetesBackend(SandboxBackend):
     name = "kubernetes"
 
@@ -111,6 +123,8 @@ class KubernetesBackend(SandboxBackend):
         image_prefix: str = "engineering-agents-sandbox",
         registry: str = "",
         concurrency: int = 4,
+        image_tag: str = "latest",
+        pull_policy: str = "IfNotPresent",
     ) -> None:
         try:
             from kubernetes import client, config
@@ -127,6 +141,8 @@ class KubernetesBackend(SandboxBackend):
         self.core = client.CoreV1Api()
         self.namespace = namespace
         self.image_prefix = f"{registry.rstrip('/')}/{image_prefix}" if registry else image_prefix
+        self.image_tag = image_tag
+        self.pull_policy = pull_policy
         self._slots = asyncio.Semaphore(concurrency)
 
     async def run(self, request: SandboxRequest) -> SandboxResult:
@@ -140,17 +156,36 @@ class KubernetesBackend(SandboxBackend):
         if len(archive) > MAX_ARCHIVE:
             raise SandboxUnavailable(f"workspace archive too large for the Kubernetes sandbox ({len(archive)} bytes)")
         name = f"engineering-agents-{secrets.token_hex(5)}"
-        image = f"{self.image_prefix}-{request.profile}:latest"
+        image = f"{self.image_prefix}-{request.profile}:{self.image_tag}"
+        started = time.monotonic()
+        # The Job first, then its Secret owned by the Job: whatever happens to this worker afterwards, the Job's TTL
+        # (or its deletion) removes the Secret too. The pod waits for the Secret volume, which follows immediately.
+        job = self.batch.create_namespaced_job(
+            self.namespace,
+            job_manifest(name, request, image, name, pull_policy=self.pull_policy),  # type: ignore[arg-type]
+        )
+        owner = {
+            "apiVersion": "batch/v1",
+            "kind": "Job",
+            "name": name,
+            "uid": job.metadata.uid,  # type: ignore[union-attr]
+            "controller": False,
+            "blockOwnerDeletion": False,
+        }
         secret = {
             "apiVersion": "v1",
             "kind": "Secret",
-            "metadata": {"name": name, "labels": {"engineering_agents.sandbox": "1"}},
-            "data": {"archive": base64.b64encode(base64.b64encode(archive)).decode()},
+            "metadata": {"name": name, "labels": {"engineering_agents.sandbox": "1"}, "ownerReferences": [owner]},
+            "data": {"archive": base64.b64encode(archive).decode()},  # the mounted file is the raw archive
         }
-        self.core.create_namespaced_secret(self.namespace, secret)  # type: ignore[arg-type]
-        started = time.monotonic()
         try:
-            self.batch.create_namespaced_job(self.namespace, job_manifest(name, request, image, name))  # type: ignore[arg-type]
+            self.core.create_namespaced_secret(self.namespace, secret)  # type: ignore[arg-type]
+        except Exception:
+            _ignore_missing(
+                lambda: self.batch.delete_namespaced_job(name, self.namespace, propagation_policy="Background")
+            )
+            raise
+        try:
             deadline = started + request.limits.timeout_s + 60
             status = None
             while time.monotonic() < deadline:
@@ -163,19 +198,36 @@ class KubernetesBackend(SandboxBackend):
             exit_code, oom = -1, False
             if pods:
                 pod = pods[0]
-                log = self.core.read_namespaced_pod_log(str(pod.metadata.name), self.namespace, container="run") or ""  # type: ignore[union-attr]
+                pod_name = str(pod.metadata.name)  # type: ignore[union-attr]
+                try:
+                    log = self.core.read_namespaced_pod_log(pod_name, self.namespace, container="run") or ""
+                except Exception:  # noqa: BLE001 - "run" never started (e.g. unpacking failed): report the init log
+                    try:
+                        log = self.core.read_namespaced_pod_log(pod_name, self.namespace, container="unpack") or ""
+                    except Exception:  # noqa: BLE001
+                        log = ""
                 for cs in (pod.status.container_statuses if pod.status else None) or []:
                     term = cs.state.terminated if cs.state else None
                     if term is not None:
                         exit_code = term.exit_code
                         oom = term.reason == "OOMKilled"
-            timed_out = not (status and (status.succeeded or status.failed)) or exit_code == -1
+            deadline_exceeded = any(
+                c.reason == "DeadlineExceeded" for c in ((status.conditions if status else None) or [])
+            )
+            timed_out = deadline_exceeded or not (status and (status.succeeded or status.failed)) or exit_code == -1
             collected = {m.group(1): base64.b64decode(m.group(2)) for m in COLLECT.finditer(log)}
-            stdout, truncated = bound(COLLECT.sub("", log).encode())
+            streams = {m.group(1): base64.b64decode(m.group(2)) for m in STREAM.finditer(log)}
+            if streams:  # the entrypoint reported the command's stdout and stderr separately
+                stdout, t1 = bound(streams.get("stdout", b""))
+                stderr, t2 = bound(streams.get("stderr", b""))
+                truncated = t1 or t2
+            else:  # the container died before reporting: the raw log is all there is
+                stdout, truncated = bound(COLLECT.sub("", log).encode())
+                stderr = ""
             return SandboxResult(
                 exit_code=exit_code,
                 stdout=stdout,
-                stderr="",
+                stderr=stderr,
                 duration_s=round(time.monotonic() - started, 3),
                 timed_out=timed_out,
                 oom_killed=oom,
@@ -186,7 +238,9 @@ class KubernetesBackend(SandboxBackend):
                 workdir="/workspace",
             )
         finally:
-            try:
-                self.batch.delete_namespaced_job(name, self.namespace, propagation_policy="Background")
-            finally:
-                self.core.delete_namespaced_secret(name, self.namespace)
+            # The Secret belongs to the Job, so deleting the Job removes it too: whichever deletion comes second may
+            # find nothing (404), which is the state we want, never an error that would hide the command's result.
+            _ignore_missing(
+                lambda: self.batch.delete_namespaced_job(name, self.namespace, propagation_policy="Background")
+            )
+            _ignore_missing(lambda: self.core.delete_namespaced_secret(name, self.namespace))

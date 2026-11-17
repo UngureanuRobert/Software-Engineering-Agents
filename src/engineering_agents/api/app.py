@@ -39,6 +39,7 @@ log = logging.getLogger("engineering_agents.api")
 REF = re.compile(r"^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,199}$")
 PROFILE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 TERMINAL = "finished"
+RESERVED = {"metrics", "healthz", "readyz", "api"}
 BUDGET_CAP = 2  # a task may ask for at most twice the server's default budget
 
 
@@ -340,7 +341,13 @@ def create_app(
         await asyncio.to_thread(
             rm().create, spec.model_dump(mode="json"), created_by=principal.name, workflow_id=workflow_id
         )
-        await eng().start(spec)
+        try:
+            await eng().start(spec)
+        except Exception as exc:
+            # the engine never took the task: withdraw it instead of leaving a task that stays "created" forever
+            await asyncio.to_thread(rm().discard, spec.task_id)
+            log.error("task %s could not be started: %s", spec.task_id, exc)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "the execution engine is unavailable") from exc
         TASKS_STARTED.labels(spec.mode.value, eng().name).inc()
         log.info("task %s started by %s on %s", spec.task_id, principal.name, spec.repo)
         return {"task_id": spec.task_id, "workflow_id": workflow_id, "status": "created"}
@@ -528,7 +535,7 @@ def _mount_dashboard(app: FastAPI, dist: Path) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:
-        if path.startswith("api/"):
+        if path.startswith("api/") or path in RESERVED:  # backend paths never fall back to the dashboard
             raise HTTPException(status.HTTP_404_NOT_FOUND)
         candidate = (dist / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(root):

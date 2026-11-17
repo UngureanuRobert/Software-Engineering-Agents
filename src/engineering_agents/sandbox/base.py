@@ -101,6 +101,7 @@ def archive_directory(directory: Path, extra: dict[str, bytes] | None = None) ->
 
 
 SANDBOX_UID = 1000
+_EMPTY_TAR = bytes(1024)  # two zero blocks: a valid, empty tar archive
 
 
 def _owned(info: tarfile.TarInfo, mode: int) -> tarfile.TarInfo:
@@ -134,7 +135,8 @@ def add_files(archive: bytes, files: dict[str, bytes]) -> bytes:
             return None
         return str(path)
 
-    with tarfile.open(fileobj=io.BytesIO(archive), mode="r") as src, tarfile.open(fileobj=buffer, mode="w") as dst:
+    source = archive or _EMPTY_TAR
+    with tarfile.open(fileobj=io.BytesIO(source), mode="r") as src, tarfile.open(fileobj=buffer, mode="w") as dst:
         for member in src.getmembers():
             name = safe(member.name)
             if name is None or name in files:

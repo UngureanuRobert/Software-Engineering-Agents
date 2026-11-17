@@ -36,6 +36,8 @@ RETRY = RetryPolicy(
     maximum_interval=timedelta(minutes=1),
     maximum_attempts=4,
 )
+# activities heartbeat every 10 s (worker.HEARTBEAT_EVERY_S): a dead worker's activity is retried elsewhere after this
+HEARTBEAT_TIMEOUT = timedelta(minutes=2)
 TIMEOUTS = {
     "llm_step": timedelta(minutes=12),
     "tool_call": timedelta(minutes=12),
@@ -65,6 +67,7 @@ class TemporalExecutor:
             result_type=out,
             task_queue=queue,
             start_to_close_timeout=TIMEOUTS.get(name, timedelta(minutes=5)),
+            heartbeat_timeout=HEARTBEAT_TIMEOUT,
             retry_policy=RETRY,
         )
         return result

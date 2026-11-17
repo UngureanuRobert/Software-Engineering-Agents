@@ -309,3 +309,29 @@ def test_benchmarks_from_run_files(env: Any, tmp_path: Path) -> None:
     assert listed[0]["run_id"] == "bench-1" and listed[0]["summary"] == {"resolved": 3}
     assert client.get("/api/v1/benchmarks/bench-1", headers=VIEWER).json()["summary"]["resolved"] == 3
     assert client.get("/api/v1/benchmarks/..%2Fx", headers=VIEWER).status_code == 404
+
+
+def test_private_metrics_are_not_served_on_the_api_port(tmp_path: Path) -> None:
+    settings = _settings(tmp_path, api_metrics_public=False)
+    dist = settings.dashboard_dir
+    dist.mkdir(parents=True)
+    (dist / "index.html").write_text("<html>engineering-agents</html>", encoding="utf-8")
+    app = create_app(settings, engine=FakeEngine(), read_model=FileReadModel(settings))
+    with TestClient(app) as client:
+        # found on the cluster: without this the dashboard fallback answered /metrics with index.html
+        assert client.get("/metrics").status_code == 404
+        assert client.get("/api").status_code == 404
+        assert client.get("/tasks").text == "<html>engineering-agents</html>"
+
+
+def test_a_task_the_engine_cannot_start_is_withdrawn(env: Any) -> None:
+    client, engine, settings = env
+    _repo(settings)
+
+    async def down(spec: TaskSpecInput) -> str:
+        raise ConnectionError("temporal unreachable")
+
+    engine.start = down
+    response = client.post("/api/v1/tasks", json=ISSUE, headers=OPERATOR)
+    assert response.status_code == 503
+    assert client.get("/api/v1/tasks", headers=VIEWER).json() == []  # no task stuck in "created"

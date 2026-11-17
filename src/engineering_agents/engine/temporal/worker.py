@@ -37,11 +37,32 @@ AGENT_ACTIVITIES = {
 SANDBOX_ACTIVITIES = {"run_checks", "tool_call"}
 
 
+HEARTBEAT_EVERY_S = 10.0
+
+
 def _as_activity(name: str, method: Callable[..., Any]) -> Callable[..., Any]:
-    """Temporal cannot decorate bound methods; wrap each one in a plain function with resolved type hints."""
+    """Temporal cannot decorate bound methods; wrap each one in a plain function with resolved type hints.
+
+    While the activity runs it heartbeats every few seconds, so a worker that dies is noticed after the workflow's
+    heartbeat timeout (minutes) instead of the activity's whole start-to-close timeout (up to half an hour)."""
 
     async def run(inp: Any) -> Any:
-        return await method(inp)
+        done = asyncio.Event()
+
+        async def beat() -> None:
+            while not done.is_set():
+                activity.heartbeat()
+                try:
+                    await asyncio.wait_for(done.wait(), timeout=HEARTBEAT_EVERY_S)
+                except TimeoutError:
+                    continue
+
+        beating = asyncio.create_task(beat())
+        try:
+            return await method(inp)
+        finally:
+            done.set()
+            await beating
 
     hints = typing.get_type_hints(method)
     run.__annotations__ = {"inp": hints["inp"], "return": hints["return"]}

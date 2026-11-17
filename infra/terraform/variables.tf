@@ -53,9 +53,13 @@ variable "postgres_storage_mb" {
 }
 
 variable "admin_ip_ranges" {
-  description = "CIDRs allowed to reach the AKS API server (empty: unrestricted)."
+  description = "Public CIDRs of the people and pipelines that administer Software Engineering Agents: the only sources allowed to reach the AKS API server and Key Vault (e.g. [\"203.0.113.10/32\"])."
   type        = list(string)
-  default     = []
+
+  validation {
+    condition     = length(var.admin_ip_ranges) > 0 && alltrue([for c in var.admin_ip_ranges : can(cidrhost(c, 0))])
+    error_message = "Give at least one CIDR; the cluster API and the vault are never open to the internet."
+  }
 }
 
 variable "tags" {

@@ -1,0 +1,54 @@
+# A local cluster (kind) running the production manifests: same namespaces, Pod Security, RBAC, network policies
+# and Kubernetes sandbox; one replica each, a single-node volume, in-cluster PostgreSQL and Temporal.
+#   kind create cluster --name engineering-agents
+#   (load the images: docker save --platform linux/amd64 <image> -o image.tar && kind load image-archive image.tar)
+#   kubectl apply -k infra/kubernetes/overlays/local
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - dependencies.yaml
+
+# Named exactly engineering-agents-secrets, like the secret External Secrets creates in production (jobs/ refer to it by name).
+generatorOptions:
+  disableNameSuffixHash: true
+secretGenerator:
+  - name: engineering-agents-secrets
+    namespace: engineering-agents
+    literals:
+      - ENGINEERING_AGENTS_DATABASE_URL=postgresql://engineering-agents:engineering-agents-local@postgres.engineering-agents-deps.svc:5432/engineering-agents
+      - ENGINEERING_AGENTS_API_KEYS=local-admin-key:admin,local-operator-key:operator,local-viewer-key:viewer
+      - ENGINEERING_AGENTS_OPENAI_BASE_URL=http://host.docker.internal:11434/v1
+
+patches:
+  - target: {kind: PersistentVolumeClaim, name: engineering-agents-data}
+    patch: |-
+      - op: replace
+        path: /spec/accessModes
+        value: ["ReadWriteOnce"]
+      - op: replace
+        path: /spec/resources/requests/storage
+        value: 5Gi
+  - target: {kind: ConfigMap, name: engineering-agents-config}
+    patch: |-
+      - op: replace
+        path: /data/ENGINEERING_AGENTS_TEMPORAL_ADDRESS
+        value: temporal.engineering-agents-deps.svc:7233
+      - op: replace
+        path: /data/ENGINEERING_AGENTS_SANDBOX_CONCURRENCY
+        value: "3"
+  - target: {kind: Deployment, name: "engineering-agents-.*"}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target: {kind: HorizontalPodAutoscaler}
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+  - target: {kind: PodDisruptionBudget, name: engineering-agents-api}
+    patch: |-
+      - op: replace
+        path: /spec/minAvailable
+        value: 0

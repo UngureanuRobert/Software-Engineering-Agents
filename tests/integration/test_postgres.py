@@ -202,3 +202,19 @@ def test_repositories_and_benchmarks(store: Any) -> None:
     run = store.benchmark(run_id)
     assert run["status"] == "finished" and run["summary"] == {"resolved": 6}
     assert any(b["run_id"] == run_id for b in store.benchmarks())
+
+
+def test_discard_only_removes_tasks_that_never_started(store: Any) -> None:
+    from engineering_agents.api.readmodel import PostgresReadModel
+
+    model = PostgresReadModel.__new__(PostgresReadModel)
+    model.pg = store
+    never = f"t-{uuid.uuid4().hex[:8]}"
+    store.create_task({"task_id": never, "repo": "shopapi", "issue": "x" * 20}, created_by="op", workflow_id="w")
+    model.discard(never)
+    assert store.get_task(never) is None
+    started = f"t-{uuid.uuid4().hex[:8]}"
+    store.create_task({"task_id": started, "repo": "shopapi", "issue": "x" * 20}, created_by="op", workflow_id="w")
+    store.record(started, [_event(1, "task_started")], None)
+    model.discard(started)
+    assert store.get_task(started) is not None

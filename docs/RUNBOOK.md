@@ -48,6 +48,13 @@ ENGINEERING_AGENTS_OPENAI_TOOL_MODE=native
 ENGINEERING_AGENTS_LLM_CONTEXT_TOKENS=65536
 ENGINEERING_AGENTS_GPU_COST_PER_HOUR=<the pod's $/h>
 ```
+Then check the endpoint (it must answer, call a tool with valid arguments, and the speed is printed):
+```bash
+uv run engineering-agents llm check
+```
+If the model answers without a native tool call, use `ENGINEERING_AGENTS_OPENAI_TOOL_MODE=json`; both modes are tested end to
+end against an OpenAI-compatible server (`tests/e2e/test_openai_compat.py`).
+
 Docker Desktop must be running (sandbox images built with `uv run engineering-agents sandbox build`). The Compose stack is not
 needed for benchmark runs; stop it to free memory.
 
@@ -107,9 +114,29 @@ for local use only):
 curl -X POST localhost:8000/api/v1/repositories -H 'content-type: application/json' -d '{"name":"shopapi","source":"/app/targets/shopapi"}'
 ```
 
-## 3. Azure (AKS)
-1. `cd infra/terraform && terraform init && terraform apply` (resource group, VNet, AKS with workload identity,
-   ACR, PostgreSQL Flexible Server on a private subnet, Key Vault with the database URL and generated API keys).
+## 3. Kubernetes locally (kind)
+The production manifests on a local cluster, with Calico so NetworkPolicies are enforced (kind's default network
+plugin ignores them — the sandbox's isolation must not be tested without enforcement):
+```bash
+docker compose build engineering-agents-worker engineering-agents-api && uv run engineering-agents sandbox build
+```
+```bash
+bash scripts/kind_local.sh up
+```
+```bash
+bash scripts/kind_local.sh bench
+```
+`up` creates the cluster, loads the images, applies `infra/kubernetes/overlays/local` (in-cluster PostgreSQL and
+Temporal, one replica each) and runs the migration; `bench` runs the oracle benchmark as a Job: workflows on the
+workers, every sandbox command and every hidden-test evaluation as a Job in `engineering-agents-sandbox`. `down` deletes it.
+
+## 4. Azure (AKS)
+1. `cd infra/terraform`, copy `terraform.tfvars.example` to `terraform.tfvars` and set `admin_ip_ranges` (your
+   public IP): the AKS API server and Key Vault accept nothing else. `terraform init && terraform test` (offline
+   checks of the security settings), then `terraform apply` (resource group, VNet, AKS with Entra ID + Azure RBAC,
+   no local accounts, user-assigned identities, workload identity and Azure network policy, ACR, PostgreSQL Flexible
+   Server on a private subnet, Key Vault with the database URL and generated API keys). `kubectl` access goes
+   through `kubelogin` (see the `get_credentials` output).
 2. Put the model key in Key Vault by hand: `az keyvault secret set --vault-name <vault> --name <model key secret> --value <key>` (the secret name is in `infra/kubernetes/overlays/azure/external-secrets.yaml`).
 3. Build and push the images (`engineering-agents/control`, `engineering-agents/worker`, `engineering-agents-sandbox-shopapi`, `engineering-agents-sandbox-ledgerlib`)
    to the ACR (`az acr build` or `docker push`).
@@ -119,7 +146,13 @@ curl -X POST localhost:8000/api/v1/repositories -H 'content-type: application/js
    `kubectl apply -k infra/kubernetes/overlays/azure`.
 6. The API keys are in Key Vault (`engineering-agents-api-keys`).
 
-## 4. Operations
+## 5. Checking everything (locally)
+`bash scripts/verify_local.sh` runs every check of the project on this machine — lint, types, unit / integration /
+end-to-end tests, the Docker sandbox's isolation, the harness self-test, the oracle / no-op / review benchmarks and
+their gate, the dashboard build, image and configuration scans, Terraform tests, manifests, scripts. Logs go to
+`.agents/verify/`. `--quick` skips the benchmarks; `--k8s` adds the Kubernetes check.
+
+## 6. Operations
 - Health: `/healthz` (process), `/readyz` (store, engine, authentication configured).
 - A stuck task: Temporal UI → the `task-<id>` workflow history shows the last activity and its retries; cancel from
   the dashboard (or `POST /api/v1/tasks/<id>/cancel`).

@@ -21,6 +21,8 @@ def make_backend(settings: Settings) -> SandboxBackend:
             image_prefix=settings.sandbox_image_prefix,
             registry=settings.sandbox_registry,
             concurrency=settings.sandbox_concurrency,
+            image_tag=settings.sandbox_image_tag,
+            pull_policy=settings.sandbox_pull_policy,
         )
     from engineering_agents.sandbox.local import LocalBackend
 

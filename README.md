@@ -40,7 +40,7 @@ modes to compare (graph, linear, single agent).
 | **Safety** | Typed, per-agent tools — no shell; write scopes per subtask; protected paths; dependencies only from a local wheelhouse; dependency, schema and configuration changes need a human approval; untrusted text is fenced as data; a prompt-injection task in the benchmark ([ADR-004](docs/adr/004-typed-tools-and-permissions.md)). |
 | **People in the loop** | Ambiguous issues produce concrete questions instead of guesses; approvals and answers from the dashboard or the API, recorded with who decided and why; cancel and retry. |
 | **Measured, not claimed** | Task success, first-pass success, regression rate, fail-to-pass rate, localization recall@5, unnecessary edits, approval handling, injection resistance, repairs, cost, time — per mode and per model. Review precision/recall on its own benchmark. CI gates the harness with `oracle` and `noop` runs ([ADR-010](docs/adr/010-reproducible-benchmark.md)). |
-| **Operable** | PostgreSQL projection of every task, API with roles, live dashboard, Prometheus metrics, OpenTelemetry traces through API → workflow → activities → model calls, Grafana dashboard, Compose, Kubernetes manifests, Terraform for Azure, CI. |
+| **Operable** | PostgreSQL projection of every task, API with roles, live dashboard, Prometheus metrics, OpenTelemetry traces through API → workflow → activities → model calls, Grafana dashboard, Compose, Kubernetes manifests (run on a local cluster with enforced network policies: the sandbox becomes one Kubernetes Job per command), Terraform for Azure with offline tests, configuration and image scans, CI. |
 
 ## Quickstart
 
@@ -73,6 +73,9 @@ docker compose up -d --build
 | http://localhost:8000 | dashboard and API (`/api/docs`) |
 | http://localhost:8233 | Temporal UI: one workflow per task, every activity and retry |
 | http://localhost:3001 | Grafana *Software Engineering Agents overview* (with `docker compose --profile obs up -d`) |
+
+The same system on Kubernetes, locally (kind + Calico, the production manifests): `bash scripts/kind_local.sh up`,
+then `bash scripts/kind_local.sh bench` — see [the runbook](docs/RUNBOOK.md).
 
 Models: any OpenAI-compatible endpoint — Ollama or vLLM on a GPU, or a hosted OpenAI-compatible API, see
 [the runbook](docs/RUNBOOK.md) ([ADR-008](docs/adr/008-llm-providers.md)).
@@ -159,6 +162,14 @@ docs/              ADRs, runbook
 ```
 
 ## Development
+
+Everything the project checks runs locally with one script (Software Engineering Agents has no remote; the script is its CI):
+
+```bash
+bash scripts/verify_local.sh
+```
+
+`--quick` skips the benchmarks, `--k8s` adds three tasks through a local Kubernetes cluster. Individual pieces:
 
 ```bash
 uv run pytest tests/unit tests/integration tests/e2e -m "not docker"

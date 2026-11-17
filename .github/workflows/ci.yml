@@ -118,9 +118,45 @@ jobs:
           terraform fmt -check -recursive
           terraform init -backend=false -input=false
           terraform validate
+          terraform test
+      - name: Configuration scan (Dockerfiles, Kubernetes, Terraform)
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" -w /repo aquasec/trivy:0.58.1 config --exit-code 1
+          --severity MEDIUM,HIGH,CRITICAL --ignorefile .trivyignore.yaml
+          --skip-dirs targets --skip-dirs dashboard/node_modules --skip-dirs infra/terraform/.terraform .
+      - name: Shell scripts
+        run: docker run --rm -v "$PWD:/mnt" koalaman/shellcheck:v0.10.0 /mnt/scripts/kind_local.sh
       - name: Compose file
         run: ENGINEERING_AGENTS_DB_PASSWORD=ci docker compose config -q
       - name: Images build
         run: |
           docker build -f infra/docker/engineering-agents.Dockerfile --target worker -t engineering-agents/worker:ci .
           docker build -f infra/docker/engineering-agents.Dockerfile --target control -t engineering-agents/control:ci .
+
+  kubernetes:
+    # The production manifests on kind with Calico (enforced NetworkPolicies): Pod Security "restricted", RBAC,
+    # the Kubernetes sandbox (one Job per command), Temporal, PostgreSQL; three tasks through the whole stack.
+    runs-on: ubuntu-24.04
+    needs: [sandbox-and-benchmark]
+    env:
+      ENGINEERING_AGENTS_DB_PASSWORD: ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: kind
+        run: |
+          curl -fsSLo /usr/local/bin/kind https://kind.sigs.k8s.io/dl/v0.27.0/kind-linux-amd64
+          chmod +x /usr/local/bin/kind
+      - name: Images
+        run: |
+          docker compose build engineering-agents-worker engineering-agents-api
+          uv run engineering-agents sandbox build
+      - name: Cluster and deployment
+        run: bash scripts/kind_local.sh up
+      - name: Benchmark through the cluster
+        run: |
+          bash scripts/kind_local.sh bench ledger-ledgerfmt-upgrade shopapi-loyalty-discount shopapi-health-details | tee k8s.log
+          grep -q '"task_success_rate": 100.0' k8s.log

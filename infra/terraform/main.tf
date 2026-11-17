@@ -12,6 +12,8 @@ resource "random_string" "suffix" {
 
 locals {
   suffix = random_string.suffix.result
+  # Key Vault takes single addresses without a /32 prefix length
+  vault_ip_rules = [for cidr in var.admin_ip_ranges : endswith(cidr, "/32") ? trimsuffix(cidr, "/32") : cidr]
 }
 
 resource "azurerm_resource_group" "main" {
@@ -44,6 +46,7 @@ resource "azurerm_subnet" "aks" {
   resource_group_name  = azurerm_resource_group.main.name
   virtual_network_name = azurerm_virtual_network.main.name
   address_prefixes     = ["10.10.0.0/20"]
+  service_endpoints    = ["Microsoft.KeyVault"]
 }
 
 resource "azurerm_subnet" "db" {
@@ -73,17 +76,55 @@ resource "azurerm_container_registry" "main" {
   tags                = var.tags
 }
 
+# User-assigned identities: the kubelet identity exists before the cluster, so it can be granted AcrPull up front,
+# and the control plane identity gets exactly the rights it needs (the subnet, operating the kubelet identity).
+resource "azurerm_user_assigned_identity" "aks" {
+  name                = "${var.name}-aks-control-plane"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  tags                = var.tags
+}
+
+resource "azurerm_user_assigned_identity" "kubelet" {
+  name                = "${var.name}-aks-kubelet"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  tags                = var.tags
+}
+
+resource "azurerm_role_assignment" "aks_kubelet_operator" {
+  scope                = azurerm_user_assigned_identity.kubelet.id
+  role_definition_name = "Managed Identity Operator"
+  principal_id         = azurerm_user_assigned_identity.aks.principal_id
+}
+
+resource "azurerm_role_assignment" "aks_subnet" {
+  scope                = azurerm_subnet.aks.id
+  role_definition_name = "Network Contributor"
+  principal_id         = azurerm_user_assigned_identity.aks.principal_id
+}
+
 resource "azurerm_kubernetes_cluster" "main" {
-  name                      = "${var.name}-aks"
-  location                  = azurerm_resource_group.main.location
-  resource_group_name       = azurerm_resource_group.main.name
-  dns_prefix                = var.name
-  kubernetes_version        = var.kubernetes_version
-  oidc_issuer_enabled       = true
-  workload_identity_enabled = true
-  azure_policy_enabled      = true
-  local_account_disabled    = false
-  tags                      = var.tags
+  name                              = "${var.name}-aks"
+  location                          = azurerm_resource_group.main.location
+  resource_group_name               = azurerm_resource_group.main.name
+  dns_prefix                        = var.name
+  kubernetes_version                = var.kubernetes_version
+  oidc_issuer_enabled               = true
+  workload_identity_enabled         = true
+  azure_policy_enabled              = true
+  role_based_access_control_enabled = true
+  local_account_disabled            = true # Entra ID identities only (kubelogin), authorised through Azure RBAC
+  tags                              = var.tags
+
+  azure_active_directory_role_based_access_control {
+    tenant_id          = data.azurerm_client_config.current.tenant_id
+    azure_rbac_enabled = true
+  }
+
+  api_server_access_profile {
+    authorized_ip_ranges = var.admin_ip_ranges
+  }
 
   default_node_pool {
     name                         = "system"
@@ -95,7 +136,14 @@ resource "azurerm_kubernetes_cluster" "main" {
   }
 
   identity {
-    type = "SystemAssigned"
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.aks.id]
+  }
+
+  kubelet_identity {
+    client_id                 = azurerm_user_assigned_identity.kubelet.client_id
+    object_id                 = azurerm_user_assigned_identity.kubelet.principal_id
+    user_assigned_identity_id = azurerm_user_assigned_identity.kubelet.id
   }
 
   network_profile {
@@ -106,16 +154,11 @@ resource "azurerm_kubernetes_cluster" "main" {
     dns_service_ip    = "10.2.0.10"
   }
 
-  dynamic "api_server_access_profile" {
-    for_each = length(var.admin_ip_ranges) > 0 ? [1] : []
-    content {
-      authorized_ip_ranges = var.admin_ip_ranges
-    }
-  }
-
   oms_agent {
     log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
   }
+
+  depends_on = [azurerm_role_assignment.aks_kubelet_operator, azurerm_role_assignment.aks_subnet]
 }
 
 resource "azurerm_kubernetes_cluster_node_pool" "work" {
@@ -129,10 +172,16 @@ resource "azurerm_kubernetes_cluster_node_pool" "work" {
   tags                  = var.tags
 }
 
+resource "azurerm_role_assignment" "deployer_cluster_admin" {
+  scope                = azurerm_kubernetes_cluster.main.id
+  role_definition_name = "Azure Kubernetes Service RBAC Cluster Admin"
+  principal_id         = data.azurerm_client_config.current.object_id
+}
+
 resource "azurerm_role_assignment" "aks_acr_pull" {
   scope                            = azurerm_container_registry.main.id
   role_definition_name             = "AcrPull"
-  principal_id                     = azurerm_kubernetes_cluster.main.kubelet_identity[0].object_id
+  principal_id                     = azurerm_user_assigned_identity.kubelet.principal_id
   skip_service_principal_aad_check = true
 }
 
@@ -202,6 +251,13 @@ resource "azurerm_key_vault" "main" {
   purge_protection_enabled   = true
   soft_delete_retention_days = 30
   tags                       = var.tags
+
+  network_acls {
+    default_action             = "Deny"
+    bypass                     = "AzureServices"
+    ip_rules                   = local.vault_ip_rules
+    virtual_network_subnet_ids = [azurerm_subnet.aks.id]
+  }
 }
 
 resource "azurerm_role_assignment" "deployer_secrets" {
@@ -260,12 +316,11 @@ resource "azurerm_user_assigned_identity" "secrets" {
 }
 
 resource "azurerm_federated_identity_credential" "secrets" {
-  name                = "engineering-agents-secrets-reader"
-  resource_group_name = azurerm_resource_group.main.name
-  parent_id           = azurerm_user_assigned_identity.secrets.id
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = azurerm_kubernetes_cluster.main.oidc_issuer_url
-  subject             = "system:serviceaccount:engineering-agents:engineering-agents-secrets-reader"
+  name      = "engineering-agents-secrets-reader"
+  parent_id = azurerm_user_assigned_identity.secrets.id
+  audience  = ["api://AzureADTokenExchange"]
+  issuer    = azurerm_kubernetes_cluster.main.oidc_issuer_url
+  subject   = "system:serviceaccount:engineering-agents:engineering-agents-secrets-reader"
 }
 
 resource "azurerm_role_assignment" "secrets_reader" {

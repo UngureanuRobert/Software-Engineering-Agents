@@ -25,5 +25,6 @@ output "postgres_fqdn" {
 }
 
 output "get_credentials" {
-  value = "az aks get-credentials --resource-group ${azurerm_resource_group.main.name} --name ${azurerm_kubernetes_cluster.main.name}"
+  description = "Local accounts are disabled: kubectl authenticates with Entra ID through kubelogin."
+  value       = "az aks get-credentials --resource-group ${azurerm_resource_group.main.name} --name ${azurerm_kubernetes_cluster.main.name} && kubelogin convert-kubeconfig -l azurecli"
 }

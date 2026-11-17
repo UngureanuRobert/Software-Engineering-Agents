@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     sandbox_concurrency: int = 3
     sandbox_namespace: str = "engineering-agents-sandbox"
     sandbox_registry: str = Field(default="", description="Kubernetes: registry prefix of the sandbox images")
+    sandbox_image_tag: str = Field(default="latest", description="Kubernetes: tag of the sandbox images")
+    sandbox_pull_policy: Literal["IfNotPresent", "Always", "Never"] = "IfNotPresent"
     sandbox_read_only_root: bool = True
 
     # LLM

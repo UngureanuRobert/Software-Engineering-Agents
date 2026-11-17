@@ -1,0 +1,27 @@
+# Accepted Trivy findings, each with the reason. Everything else must be fixed, not listed here.
+#   trivy config --ignorefile .trivyignore.yaml --skip-dirs targets --skip-dirs dashboard/node_modules .
+misconfigurations:
+  - id: KSV032
+    paths: ["infra/kubernetes/base/*.yaml", "infra/kubernetes/overlays/local/*.yaml", "infra/kubernetes/jobs/*.yaml"]
+    statement: Placeholder image names; overlays/azure rewrites them to the ACR, the local overlay uses images loaded into kind.
+  - id: KSV033
+    paths: ["infra/kubernetes/base/*.yaml", "infra/kubernetes/overlays/local/*.yaml", "infra/kubernetes/jobs/*.yaml"]
+    statement: Same as KSV032 (GCR rule; Software Engineering Agents deploys to Azure).
+  - id: KSV034
+    paths: ["infra/kubernetes/base/*.yaml", "infra/kubernetes/overlays/local/*.yaml", "infra/kubernetes/jobs/*.yaml"]
+    statement: Same as KSV032.
+  - id: KSV035
+    paths: ["infra/kubernetes/base/*.yaml", "infra/kubernetes/overlays/local/*.yaml", "infra/kubernetes/jobs/*.yaml"]
+    statement: Same as KSV032 (ECR rule; Software Engineering Agents deploys to Azure).
+  - id: KSV0125
+    paths: ["infra/kubernetes/base/*.yaml", "infra/kubernetes/overlays/local/*.yaml", "infra/kubernetes/jobs/*.yaml"]
+    statement: Same as KSV032.
+  - id: AVD-KSV-01010
+    paths: ["infra/kubernetes/base/config.yaml"]
+    statement: engineering-agents-config holds no secret; the rule matches the word PORT in ENGINEERING_AGENTS_METRICS_PORT. Secrets live in engineering-agents-secrets.
+  - id: KSV048
+    paths: ["infra/kubernetes/base/rbac.yaml"]
+    statement: Running one Job per sandbox command is the sandbox runner's purpose; the Role is limited to the engineering-agents-sandbox namespace (create/get/delete Jobs, list pods, read logs).
+  - id: KSV113
+    paths: ["infra/kubernetes/base/rbac.yaml"]
+    statement: Workspace archives travel to sandbox Jobs in short-lived Secrets; only create/delete, only in engineering-agents-sandbox, no read or list.

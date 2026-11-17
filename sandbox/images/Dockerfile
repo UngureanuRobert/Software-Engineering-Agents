@@ -19,6 +19,8 @@ RUN set -eux; \
 
 FROM python:3.12-slim
 ARG PROFILE
+# security updates of the base image (checked with trivy image)
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin sandbox
 COPY --from=wheelhouse /wheelhouse /wheelhouse
 COPY targets/${PROFILE}/requirements.txt /opt/engineering-agents/requirements.txt

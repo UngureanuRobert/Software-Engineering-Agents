@@ -19,10 +19,12 @@ bench = typer.Typer(no_args_is_help=True, help="Benchmark: harness self-test, ru
 task_cli = typer.Typer(no_args_is_help=True, help="Run a single task")
 sandbox_cli = typer.Typer(no_args_is_help=True, help="Sandbox images")
 repo_cli = typer.Typer(no_args_is_help=True, help="Repository store")
+llm_cli = typer.Typer(no_args_is_help=True, help="Model endpoint")
 app.add_typer(bench, name="bench")
 app.add_typer(task_cli, name="task")
 app.add_typer(sandbox_cli, name="sandbox")
 app.add_typer(repo_cli, name="repo")
+app.add_typer(llm_cli, name="llm")
 
 
 def _settings(backend: str | None) -> Settings:
@@ -273,6 +275,25 @@ def sandbox_build(profile: list[str] = typer.Option(["shopapi", "ledgerlib"])) -
             cwd=ROOT,
             check=True,
         )
+
+
+@llm_cli.command("check")
+def llm_check() -> None:
+    """Check the configured model endpoint: it answers, calls a tool with valid arguments, and how fast."""
+    from engineering_agents.llm.check import check_provider
+    from engineering_agents.llm.factory import make_provider
+
+    settings = get_settings()
+    typer.echo(f"provider={settings.llm_provider} strong={settings.model_strong} fast={settings.model_fast}")
+    if settings.llm_provider == "openai_compat":
+        typer.echo(f"endpoint={settings.openai_base_url} tool_mode={settings.openai_tool_mode}")
+    results = asyncio.run(check_provider(make_provider(settings)))
+    for result in results:
+        typer.echo(result.line())
+    if settings.llm_provider == "openai_compat" and settings.openai_tool_mode == "native":
+        if any(r.answered and not r.tool_call for r in results):
+            typer.echo("hint: the model answered without a native tool call; try ENGINEERING_AGENTS_OPENAI_TOOL_MODE=json")
+    raise typer.Exit(0 if all(r.ok for r in results) else 1)
 
 
 @app.command("worker")
