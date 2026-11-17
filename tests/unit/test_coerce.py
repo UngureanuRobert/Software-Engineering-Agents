@@ -34,3 +34,28 @@ def test_strings_that_are_strings_stay_strings() -> None:
     assert coerce_for(Intake, raw)["summary"] == "[draft] fix the bug"
     # not a literal: left for validation to report, never evaluated
     assert coerce_for(FormatArgs, {"paths": "[__import__('os').system('x')]"})["paths"].startswith("[__import__")
+
+
+def test_bullet_lists_for_lists_of_text_and_shape_hints_for_the_rest() -> None:
+    # found on the GPU runs: the Intake agent sent every list as a Markdown bullet list
+    from pydantic import ValidationError
+
+    from engineering_agents.agents.loop import shape_hints
+
+    raw = {
+        "summary": "s",
+        "task_kind": "dependency_upgrade",
+        "criteria": "- [AC1] ledgerfmt is upgraded",
+        "risks": "- [dependency_change]\n- `config_change`",
+        "questions": "- Should totals use parentheses?",
+        "constraints": "needs approval",
+    }
+    fixed = coerce_for(Intake, raw)
+    assert fixed["risks"] == ["dependency_change", "config_change"]
+    assert fixed["questions"] == ["Should totals use parentheses?"] and fixed["constraints"] == ["needs approval"]
+    assert fixed["criteria"] == raw["criteria"]  # objects are never guessed from prose...
+    try:
+        Intake.model_validate(fixed)
+    except ValidationError as exc:
+        hint = shape_hints(Intake, exc)
+    assert 'criteria = [{"id": "...", "text": "..."' in hint  # ...the model is told the exact shape instead

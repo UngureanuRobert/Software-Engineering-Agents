@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import types
 import typing
 from typing import Any
@@ -30,6 +31,66 @@ def _parse_container(text: str) -> Any:
     return value if isinstance(value, list | dict) else None
 
 
+BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+
+
+def _is_text(args: tuple[Any, ...]) -> bool:
+    """list[str] or list[Literal["a", ...]]."""
+    if len(args) != 1:
+        return False
+    item = args[0]
+    if item is str:
+        return True
+    return typing.get_origin(item) is typing.Literal and all(isinstance(a, str) for a in typing.get_args(item))
+
+
+def _text_list(text: str) -> list[str] | None:
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return []
+    if len(lines) == 1 and not BULLET.match(lines[0]):
+        if lines[0].lstrip()[:1] in "[{(":
+            return None  # looked like a literal but did not parse: left for validation to report
+        items = [lines[0]]
+    elif all(BULLET.match(line) for line in lines):
+        items = [BULLET.sub("", line) for line in lines]
+    else:
+        return None
+    return [item.strip().strip("`'\"[]").strip() for item in items]
+
+
+def example_for(annotation: Any) -> str:
+    """A short JSON example of what a field expects (for error messages to the model)."""
+    for candidate in _unwrap(annotation):
+        origin = typing.get_origin(candidate)
+        if isinstance(candidate, type) and issubclass(candidate, BaseModel):
+            fields = list(candidate.model_fields.items())[:4]
+            return "{" + ", ".join(f'"{n}": {_placeholder(f.annotation)}' for n, f in fields) + "}"
+        if origin is list:
+            (item,) = typing.get_args(candidate) or (str,)
+            return f"[{example_for(item)}, ...]"
+        if origin is dict:
+            return '{"key": ...}'
+    return _placeholder(annotation)
+
+
+def _placeholder(annotation: Any) -> str:
+    for candidate in _unwrap(annotation):
+        if typing.get_origin(candidate) is typing.Literal:
+            return '"' + str(typing.get_args(candidate)[0]) + '"'
+        if candidate is bool:
+            return "true"
+        if candidate in (int, float):
+            return "0"
+        if candidate is str:
+            return '"..."'
+        if typing.get_origin(candidate) in (list, dict) or (
+            isinstance(candidate, type) and issubclass(candidate, BaseModel)
+        ):
+            return example_for(candidate)
+    return '"..."'
+
+
 def _unwrap(annotation: Any) -> list[Any]:
     """The concrete types an annotation allows (Optional and unions unwrapped)."""
     origin = typing.get_origin(annotation)
@@ -47,6 +108,8 @@ def _coerce(annotation: Any, value: Any) -> Any:
             continue
         if isinstance(value, str):
             parsed = _parse_container(value)
+            if parsed is None and origin is list and _is_text(typing.get_args(candidate)):
+                parsed = _text_list(value)  # a bullet list or a single value, for lists of plain strings only
             if parsed is None:
                 continue
             value = parsed

@@ -74,3 +74,58 @@ def test_pricing(monkeypatch: pytest.MonkeyPatch) -> None:
     assert token_cost("hosted-model", usage) == pytest.approx(4.0 + 2.0 + 0.2)
     assert token_cost("qwen3.5:27b", usage) == 0.0
     assert gpu_cost(3600, 0.79) == pytest.approx(0.79)
+
+
+async def test_server_side_tool_parse_failure_falls_back_to_the_json_protocol() -> None:
+    # found on the GPU runs: Ollama answered 500 "XML syntax error ..." when the model wrote a malformed native tool
+    # call, and retrying the same request failed the same way
+    import json as _json
+
+    import httpx
+    from openai import AsyncOpenAI
+
+    from engineering_agents.llm.openai_provider import OpenAICompatProvider
+    from engineering_agents.llm.types import LLMRequest, Message, ToolSchema
+
+    seen: list[dict] = []
+
+    def server(request: httpx.Request) -> httpx.Response:
+        body = _json.loads(request.content)
+        seen.append(body)
+        if "tools" in body:
+            return httpx.Response(
+                500,
+                json={"error": {"message": "XML syntax error on line 3: element <function> closed by </parameter>"}},
+            )
+        call = _json.dumps({"tool": "read_file", "arguments": {"path": "app/a.py"}})
+        message = {"role": "assistant", "content": call}
+        return httpx.Response(
+            200,
+            json={
+                "id": "x",
+                "object": "chat.completion",
+                "created": 0,
+                "model": body["model"],
+                "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+            },
+        )
+
+    provider = OpenAICompatProvider(base_url="http://ollama.test/v1", model_strong="qwen3-coder:30b")
+    provider.client = AsyncOpenAI(
+        base_url="http://ollama.test/v1",
+        api_key="x",
+        max_retries=0,
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(server)),
+    )
+    tool = ToolSchema(
+        name="read_file", description="read", parameters={"type": "object", "properties": {"path": {"type": "string"}}}
+    )
+    response = await provider.complete(
+        LLMRequest(system="s", messages=[Message(role="user", content="go")], tools=[tool])
+    )
+    assert [c.name for c in response.tool_calls] == ["read_file"] and response.tool_calls[0].arguments == {
+        "path": "app/a.py"
+    }
+    assert "JSON protocol" in " ".join(response.notes)
+    assert "tools" in seen[0] and "tools" not in seen[-1] and "# Tools" in seen[-1]["messages"][0]["content"]

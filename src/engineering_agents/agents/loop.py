@@ -21,7 +21,7 @@ from engineering_agents.engine.protocol import (
     TranscriptAppend,
     TranscriptStart,
 )
-from engineering_agents.llm.coerce import coerce_for
+from engineering_agents.llm.coerce import coerce_for, example_for
 from engineering_agents.llm.types import Message
 
 MAX_TEXT_NUDGES = 2
@@ -61,6 +61,22 @@ def finish_schema(model: type[BaseModel]) -> dict[str, Any]:
     schema = model.model_json_schema()
     schema.pop("title", None)
     return schema
+
+
+def shape_hints(model: type[BaseModel], exc: ValidationError) -> str:
+    """For fields sent in the wrong shape, the JSON shape they need (small models repeat a vague error)."""
+    hints: dict[str, str] = {}
+    for error in exc.errors():
+        field = str(error["loc"][0]) if error["loc"] else ""
+        if (
+            field in model.model_fields
+            and field not in hints
+            and error["type"] in ("list_type", "dict_type", "model_type")
+        ):
+            hints[field] = example_for(model.model_fields[field].annotation)
+    if not hints:
+        return ""
+    return ". Send JSON values, not text: " + "; ".join(f"{k} = {v}" for k, v in hints.items())
 
 
 async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
@@ -138,6 +154,7 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
                         finished = agent.output.model_validate(arguments).model_dump(mode="json")
                     except ValidationError as exc:
                         error = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:6])
+                        error += shape_hints(agent.output, exc)
                 content = (
                     f"invalid finish output: {error}. Call finish again with corrected arguments."
                     if error

@@ -8,6 +8,7 @@ after every task, so an interrupted run continues with ``--resume``.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import shutil
 import tempfile
@@ -245,10 +246,12 @@ async def run_benchmark(
                 expected_outcome=task.expected_outcome,
             )
             try:
-                build_task_repository(task, store.root, scratch / f"{task.id}-{index}")
+                task_id = f"{run.run_id}-{task.id}-{index}"
+                repo_name = f"{task.id}-{hashlib.sha1(task_id.encode(), usedforsecurity=False).hexdigest()[:10]}"
+                build_task_repository(task, store.root, scratch / f"{task.id}-{index}", name=repo_name)
                 spec = TaskSpecInput(
-                    task_id=f"{run.run_id}-{task.id}-{index}",
-                    repo=task.id,
+                    task_id=task_id,
+                    repo=repo_name,
                     issue=task.issue,
                     title=task.title,
                     mode=config.mode,

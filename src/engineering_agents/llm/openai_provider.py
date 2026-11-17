@@ -20,6 +20,7 @@ from engineering_agents.llm.types import LLMError, LLMRequest, LLMResponse, LLMU
 TOOL_TAG = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 FENCE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
+TOOL_PARSE_FAILURE = re.compile(r"(?i)xml syntax error|error parsing tool call|failed to parse tool|tool call.*parse")
 
 
 def parse_arguments(raw: Any, notes: list[str]) -> tuple[dict[str, Any], str]:
@@ -117,11 +118,12 @@ class OpenAICompatProvider(Provider):
     def model_for(self, request: LLMRequest) -> str:
         return request.model or (self.model_strong if request.role == "strong" else self.model_fast)
 
-    def convert(self, system: str, messages: list[Message]) -> list[dict[str, Any]]:
+    def convert(self, system: str, messages: list[Message], mode: str | None = None) -> list[dict[str, Any]]:
+        mode = mode or self.tool_mode
         out: list[dict[str, Any]] = [{"role": "system", "content": system}]
         for m in messages:
             if m.role == "assistant":
-                if self.tool_mode == "json":
+                if mode == "json":
                     if m.tool_calls:
                         tc = m.tool_calls[0]
                         out.append(
@@ -142,7 +144,7 @@ class OpenAICompatProvider(Provider):
                     ]
                 out.append(entry)
             elif m.role == "tool":
-                if self.tool_mode == "json":
+                if mode == "json":
                     out.append({"role": "user", "content": f"Result of {m.name or 'the tool'}:\n{m.content}"})
                 else:
                     out.append({"role": "tool", "tool_call_id": m.tool_call_id, "content": m.content or "(empty)"})
@@ -153,16 +155,29 @@ class OpenAICompatProvider(Provider):
         return out
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
+        try:
+            return await self._complete(request, self.tool_mode)
+        except LLMError as exc:
+            # Ollama parses native tool calls server-side; when the model writes a malformed call the server
+            # answers 500 ("XML syntax error ..."), and the same request fails the same way again. One retry
+            # through the JSON protocol (the call travels as text and Software Engineering Agents parses it) gets past it.
+            if self.tool_mode == "native" and request.tools and TOOL_PARSE_FAILURE.search(str(exc)):
+                response = await self._complete(request, "json")
+                response.notes.append("the server could not parse a native tool call; this step used the JSON protocol")
+                return response
+            raise
+
+    async def _complete(self, request: LLMRequest, mode: str) -> LLMResponse:
         sdk = self._sdk
         model = self.model_for(request)
-        system = request.system + (json_protocol(request.tools) if self.tool_mode == "json" and request.tools else "")
+        system = request.system + (json_protocol(request.tools) if mode == "json" and request.tools else "")
         kwargs: dict[str, Any] = {
             "model": model,
-            "messages": self.convert(system, request.messages),
+            "messages": self.convert(system, request.messages, mode),
             "max_tokens": request.max_tokens,
             "temperature": self.temperature,
         }
-        if self.tool_mode == "native" and request.tools:
+        if mode == "native" and request.tools:
             kwargs["tools"] = [
                 {
                     "type": "function",
@@ -206,7 +221,7 @@ class OpenAICompatProvider(Provider):
             )
         if not calls and request.tools:
             calls, text = calls_from_text(text, {t.name for t in request.tools}, notes)
-            if self.tool_mode == "json":
+            if mode == "json":
                 calls = calls[:1]
         usage = LLMUsage(
             input_tokens=getattr(response.usage, "prompt_tokens", 0) or 0,
