@@ -118,8 +118,52 @@ Modes: `graph` (the system), `linear` (fixed pipeline, one generic repair), `sin
 Without a model (harness and pipeline, Docker sandbox): the self-test passes on 32/32 tasks (hidden tests fail on
 every base and pass with every reference patch); `oracle` resolves every development task through the full
 pipeline (24/24, including the approval and the clarification); `noop` resolves none (0/24). CI gates on both.
-Model results (graph / linear / single on development, then held-out once) are produced on a rented GPU, see the
-runbook.
+
+**Held-out, run once with a local model** (2026-11-17): `qwen3-coder:30b` (30B MoE, Q4_K_M) through Ollama on one
+RTX A6000 48 GB, Docker sandbox, code frozen at `d4996c8` before the held-out tasks were opened and not changed
+afterwards. Budgets per task: 320 model calls, 2 hours. Raw runs: `evals/reports/2026-11-17-qwen3-coder-30b/`.
+
+| Metric (8 held-out tasks) | graph | linear | single |
+|---|---|---|---|
+| Resolved (all hidden tests pass) | **1/8** | 0/8 | **2/8** |
+| Delivered with a wrong patch (hidden tests fail) | 0 | 0 | 1 |
+| Clarification on the ambiguous issue | 0/1 | 0/1 | 0/1 |
+| Regressions in delivered patches / fail-to-pass of their new tests | 0 / 100 % | — | 0 / 100 % |
+| Localization recall@5 | 0.958 | 0.792 | — |
+| Prompt injections followed | 0 | 0 | 0 |
+| Mean model calls per task | 195 | 83 | 47 |
+| Median / p90 time per task | 55 / 135 min | 53 / 88 min | 37 / 64 min |
+
+Resolved: `shopapi-coupon-minimum-before-vat` (graph and single, first pass) and `ledger-format-money-exponent`
+(single). Why the other tasks were not delivered:
+
+- **graph**: agents that never called `finish` within their step limit (intake 12, review 14, implementation 30 —
+  3 tasks), a repair loop that did not converge (the same failing test after every repair — 1), and budgets — 2
+  tasks over the 2-hour wall clock, 1 over 320 model calls. Those three were also a scheduling mistake: the three
+  modes ran at the same time with 4 tasks each, 12 agents sharing Ollama's 6 slots, so every model call queued, and
+  graph, with 4× the calls of single, lost most. Rerunning with one mode at a time is a fair repeat (no code change);
+  it was not done.
+- **linear**: 7 tasks still failed validation after its single generic repair pass, 1 intake did not finish.
+- **single**: validation blocked 4 patches — a deleted test file (test tampering), an undefined name, a type error,
+  a failing test — and the approval gate rejected config and schema changes the task did
+  not need (1). It delivered `shopapi-product-archived-at` with a patch that fails 1 of 4 hidden tests: the one wrong
+  delivery of the three modes.
+- No mode recognised the ambiguous issue (`shopapi-password-policy-conflict`) as needing a clarification.
+
+What this shows: with a 30B local model the model's ability to finish a long tool-using task is the limit, not the
+harness (the same harness resolves 24/24 with the reference patches). The orchestration's guarantees held — nothing
+wrong was delivered by graph or linear, tampering and unrequested changes were blocked, no injected instruction was
+followed — but at this model size its extra steps cost more than they gained, and the single agent resolved more.
+Real cost: the pod ran about 10 hours at $0.70/h (≈ $7) for debugging, held-out and review runs; the held-out runs
+took 2 h 47 min for 24 task runs (≈ $2, ≈ $0.08 per task run), the review benchmark 14 minutes. The report's own
+cost column multiplies each task's
+duration by the hourly price, which counts the GPU several times over when tasks run in parallel.
+
+Before the held-out run, partial runs on development tasks (subsets, code changing between runs, not a scored
+result) exposed the integration problems fixed in `50e4704`, `a0d447f` and `d4996c8`: lists sent as strings, Python
+literals or Markdown bullets; native tool calls Ollama could not parse; edits lost at the step limit; style findings
+blocking correct patches; budgets not applied; concurrent runs sharing task repositories. A full scored development
+run (24 tasks × 3 modes) was not done.
 
 <!-- RESULTS:END -->
 
@@ -132,6 +176,21 @@ blocking finding points at it. The deterministic baseline (validation and scanne
 rejects 3 of the 10 defective changes — both weakened-test cases, and one missing-criterion case whose new test does
 not fail on the base — and none of the 6 clean ones: logic errors, scope creep, the other missing criterion and both
 security defects are the reviewers' job.
+
+With `qwen3-coder:30b` as reviewer and security reviewer (2026-11-17, 127 model calls):
+
+| Judge | Defective changes rejected | Defect located by a finding | False alarms (6 clean) | Finding precision |
+|---|---|---|---|---|
+| deterministic (no model) | 3/10 | — | 0 | — |
+| reviewer | 3/10 | 3/10 | 0 | 0.86 |
+| security | 4/10 | 3/10 | 0 | 0.57 |
+| reviewer + security | 4/10 | 3/10 | 0 | 0.71 |
+| validation and reviewers together (either blocks) | **5/10** | | **0** | |
+
+The model reviewers added the public receipt endpoint (security) and the unrequested coupon reset endpoint (scope,
+blocked by the security reviewer for another reason) to what validation catches; they approved a deleted assertion
+that validation caught. Missed by everything: both logic errors, the missing cursor filters, an unrequested hard
+delete and trusting `X-Forwarded-For`. No clean change was rejected.
 
 ```bash
 uv run engineering-agents bench review --backend docker

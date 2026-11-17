@@ -80,7 +80,12 @@ needed for benchmark runs; stop it to free memory.
    ```bash
    uv run engineering-agents bench report evals/reports/runs/bench-*-qwen3-coder-30b.json --readme RESULTS
    ```
-6. Stop the pod.
+6. Terminate the pod (a stopped pod still bills its disk).
+
+Run the modes one after another, not at the same time: every task's agents share the model's parallel slots, so
+the sum of `--concurrency` over the runs in progress should stay at or below `OLLAMA_NUM_PARALLEL`. On 2026-11-17
+the three held-out modes ran together with 4 tasks each (12 agents on 6 slots); model calls queued and graph, the
+mode with the most calls, lost 3 tasks to its wall-clock and call budgets.
 
 Rules: never change prompts, policies or budgets because of a held-out result; a change means a new development
 run first and a new held-out run afterwards, both reported.
