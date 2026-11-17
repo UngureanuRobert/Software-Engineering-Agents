@@ -98,8 +98,18 @@ async def test_writes_advance_the_tree_and_steps_are_bounded() -> None:
     ex = FakeExecutor([[("replace_in_file", {})], [("replace_in_file", {})], [("replace_in_file", {})]])
     outcome = await run_agent(ex, agent_run(agent="implementation", max_steps=3))
     assert ex.trees == ["T0", "T0+", "T0++"]
-    assert not outcome.ok and outcome.tree == "T0+++"
+    # the edits are kept for validation even without a final report (found on the GPU runs)
+    assert outcome.ok and outcome.tree == "T0+++" and "step limit" in outcome.output["summary"]
     assert any("last step" in text for _, text in ex.appended)
+
+
+async def test_step_limit_without_changes_fails() -> None:
+    ex = FakeExecutor([[("read_file", {})], [("read_file", {})], [("read_file", {})]])
+    ex.tool_call = _read_only  # type: ignore[method-assign]
+    outcome = await run_agent(ex, agent_run(agent="implementation", max_steps=3))
+    assert not outcome.ok and "no finish after 3 steps" in outcome.error
+    reviewer = await run_agent(FakeExecutor([[("read_file", {})]] * 3), agent_run(agent="reviewer", max_steps=3))
+    assert not reviewer.ok  # a reviewer's work is its verdict: no report, no result
 
 
 async def test_calls_after_finish_are_skipped() -> None:
@@ -107,3 +117,7 @@ async def test_calls_after_finish_are_skipped() -> None:
     outcome = await run_agent(ex, agent_run())
     assert outcome.ok and ex.tool_seqs == []
     assert any("finish was already called" in text for _, text in ex.appended)
+
+
+async def _read_only(inp: ToolCallInput) -> ToolCallOutput:
+    return ToolCallOutput(ok=True, content="contents")

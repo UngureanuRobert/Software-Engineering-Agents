@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
+from engineering_agents.llm.coerce import coerce_for
 from engineering_agents.repo.store import RepoStore, Workspace
 from engineering_agents.sandbox.base import SandboxBackend
 
@@ -104,7 +105,7 @@ async def invoke(spec: ToolSpec, ctx: ToolContext, raw_args: dict[str, Any]) -> 
 
     started = time.monotonic()
     try:
-        args = spec.model.model_validate(raw_args)
+        args = spec.model.model_validate(coerce_for(spec.model, raw_args))
     except ValidationError as exc:
         errors = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:5])
         return ToolOutput(ok=False, content=f"invalid arguments for {spec.name}: {errors}", error="invalid_arguments")

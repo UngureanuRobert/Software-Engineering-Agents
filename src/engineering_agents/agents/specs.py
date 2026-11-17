@@ -155,7 +155,7 @@ AGENTS: dict[str, AgentDef] = {
     "repo_analysis": AgentDef("repo_analysis", "fast", RepoMap, 18, "Submit the repository map."),
     "supervisor": AgentDef("supervisor", "strong", Plan, 10, "Submit the plan."),
     "implementation": AgentDef("implementation", "strong", ImplementationReport, 30, "Report what you changed."),
-    "test_engineer": AgentDef("test_engineer", "strong", TestReportOut, 24, "Report the tests you wrote."),
+    "test_engineer": AgentDef("test_engineer", "strong", TestReportOut, 30, "Report the tests you wrote."),
     "failure_analysis": AgentDef("failure_analysis", "fast", FailureAnalysisOut, 10, "Submit one verdict per failure."),
     "reviewer": AgentDef("reviewer", "strong", ReviewVerdict, 14, "Submit the review verdict."),
     "security": AgentDef("security", "strong", ReviewVerdict, 10, "Submit the security verdict."),

@@ -34,6 +34,15 @@ def _settings(backend: str | None) -> Settings:
     return settings
 
 
+def _code_version() -> str:
+    try:
+        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+        dirty = subprocess.run(["git", "status", "--porcelain", "--", "src"], cwd=ROOT, capture_output=True, text=True)
+    except OSError:
+        return ""
+    return head.stdout.strip() + ("+dirty" if dirty.stdout.strip() else "")
+
+
 def _backend(settings: Settings):
     if settings.sandbox_backend == "local":
         from engineering_agents.sandbox.local import LocalBackend
@@ -114,6 +123,7 @@ def bench_run(
         model_strong=settings.model_strong if mode not in (Mode.ORACLE, Mode.NOOP) else "",
         model_fast=settings.model_fast if mode not in (Mode.ORACLE, Mode.NOOP) else "",
         budgets=BudgetLimits(**settings.budgets.model_dump()),
+        code_version=_code_version(),
     )
     if mode in (Mode.ORACLE, Mode.NOOP):
         from engineering_agents.llm.fake import ScriptedProvider

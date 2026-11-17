@@ -42,6 +42,7 @@ class BenchConfig(BaseModel):
     model_strong: str = ""
     model_fast: str = ""
     budgets: BudgetLimits = Field(default_factory=BudgetLimits, description="per-task budgets, the same for every task")
+    code_version: str = Field(default="", description="git commit of Software Engineering Agents the run used (+dirty if uncommitted)")
 
 
 class BenchRun(BaseModel):

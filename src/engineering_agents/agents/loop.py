@@ -21,9 +21,11 @@ from engineering_agents.engine.protocol import (
     TranscriptAppend,
     TranscriptStart,
 )
+from engineering_agents.llm.coerce import coerce_for
 from engineering_agents.llm.types import Message
 
 MAX_TEXT_NUDGES = 2
+EDITING_AGENTS = {"implementation", "test_engineer", "engineer"}  # their work is the tree, not the report
 
 
 class AgentRun(BaseModel):
@@ -132,7 +134,8 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
                 error = call.parse_error
                 if not error:
                     try:
-                        finished = agent.output.model_validate(call.arguments).model_dump(mode="json")
+                        arguments = coerce_for(agent.output, call.arguments)
+                        finished = agent.output.model_validate(arguments).model_dump(mode="json")
                     except ValidationError as exc:
                         error = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:6])
                 content = (
@@ -198,6 +201,19 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
             return AgentOutcome(
                 ok=True, output=finished, tree=tree, usage=usage, steps=step, transcript_id=transcript_id
             )
+    if run.agent in EDITING_AGENTS and tree != run.tree:
+        # The edits are checkpointed: validation, not the agent's own report, decides whether they are good. Keep
+        # them (found on the GPU runs: a test agent ran out of steps after doing the work, and the whole round was
+        # thrown away).
+        note = f"step limit ({max_steps}) reached before the final report; the changes go to validation"
+        return AgentOutcome(
+            ok=True,
+            output=agent.output.model_validate({"summary": note}).model_dump(mode="json"),
+            tree=tree,
+            usage=usage,
+            steps=max_steps,
+            transcript_id=transcript_id,
+        )
     return AgentOutcome(
         ok=False,
         tree=tree,
