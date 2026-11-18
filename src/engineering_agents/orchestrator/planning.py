@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from engineering_agents.analysis.diffcheck import PROTECTED
 from engineering_agents.analysis.pyindex import is_test_file
 from engineering_agents.domain.models import Intake, Plan, RepoMap, Subtask
@@ -14,16 +16,35 @@ def normalise_path(path: str) -> str:
     return path[2:] if path.startswith("./") else path
 
 
+def normalise_criteria(values: list[str], known: set[str]) -> list[str]:
+    """Criterion references reduced to their ids. Found on the development runs: the planner copied whole lines
+    ("AC1 (behaviour): The aging_report function accepts ...") instead of "AC1", so every first plan was rejected
+    for criteria "not served" and planned again. A reference that starts with a known id is that id; anything else
+    is kept as written."""
+    if not known:
+        return values
+    leading = re.compile(r"^\W*(" + "|".join(re.escape(k) for k in sorted(known, key=len, reverse=True)) + r")\b")
+    out: list[str] = []
+    for value in values:
+        match = leading.match(value.strip())
+        criterion = match.group(1) if match else value.strip()
+        if criterion and criterion not in out:
+            out.append(criterion)
+    return out
+
+
 def validate_plan(plan: Plan, intake: Intake | None, repo_files: list[str]) -> tuple[Plan, list[str]]:
     """Return a normalised plan and the problems that make it unusable (empty list: usable)."""
     errors: list[str] = []
     files = set(repo_files)
     subtasks: list[Subtask] = []
     ids: set[str] = set()
+    known = {c.id for c in intake.criteria} if intake else set()
     for sub in plan.subtasks:
         sub = sub.model_copy(deep=True)
         sub.files = sorted({normalise_path(f) for f in sub.files if f.strip()})
         sub.new_files_under = sorted({normalise_path(d).rstrip("/") for d in sub.new_files_under if d.strip()})
+        sub.criteria = normalise_criteria(sub.criteria, known)
         if sub.id in ids:
             errors.append(f"duplicate subtask id {sub.id}")
         ids.add(sub.id)

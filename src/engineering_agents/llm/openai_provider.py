@@ -75,6 +75,22 @@ def calls_from_text(text: str, tool_names: set[str], notes: list[str]) -> tuple[
     return calls, remaining
 
 
+def require_all(schema: Any) -> Any:
+    """The schema with every property of every object required, for constrained decoding. Pydantic leaves fields
+    with defaults optional, and under constraint a weak model takes the shortest way out: on a local check a 3B model
+    answered a forced plan with no subtasks at all. Required keys may still hold empty lists, "" or null where the
+    type allows; the answer is validated against the real model afterwards."""
+    if isinstance(schema, list):
+        return [require_all(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {key: require_all(value) for key, value in schema.items()}
+    properties = out.get("properties")
+    if isinstance(properties, dict) and properties:
+        out["required"] = list(properties)
+    return out
+
+
 def json_protocol(tools: list[Any]) -> str:
     lines = [
         "\n\n# Tools",
@@ -155,6 +171,8 @@ class OpenAICompatProvider(Provider):
         return out
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
+        if request.response_schema is not None:
+            return await self._structured(request)
         try:
             return await self._complete(request, self.tool_mode)
         except LLMError as exc:
@@ -167,17 +185,61 @@ class OpenAICompatProvider(Provider):
                 return response
             raise
 
-    async def _complete(self, request: LLMRequest, mode: str) -> LLMResponse:
+    async def _structured(self, request: LLMRequest) -> LLMResponse:
+        """The final answer under constrained decoding: the server only lets the model write JSON that matches the
+        schema (Ollama and vLLM support ``response_format`` with a JSON schema). Used when an agent must finish: a
+        local model that keeps sending a field in the wrong shape cannot do it here. A server that rejects the
+        option gets the schema in the prompt instead."""
+        schema = require_all(request.response_schema or {})
+        system = (
+            request.system
+            + "\n\n# Final answer\nAnswer with one JSON object that matches this JSON schema, and nothing else:\n"
+            + json.dumps(schema, separators=(",", ":"))
+        )
+        response_format = {"type": "json_schema", "json_schema": {"name": "finish", "schema": schema}}
+        try:
+            response = await self._complete(request, "json", system=system, response_format=response_format)
+        except LLMError as exc:
+            if "HTTP 400" not in str(exc):
+                raise
+            response = await self._complete(request, "json", system=system)
+            response.notes.append("the server rejected response_format; the schema was given in the prompt only")
+        notes = response.notes
+        text = response.text
+        fenced = FENCE.search(text)
+        if fenced:
+            text = fenced.group(1)
+        arguments, error = parse_arguments(text, notes)
+        if response.tool_calls and response.tool_calls[0].name == "finish" and not response.tool_calls[0].parse_error:
+            arguments, error = response.tool_calls[0].arguments, ""  # wrapped as {"tool": "finish", ...}
+        response.tool_calls = [
+            ToolCall(id=f"call_{uuid.uuid4().hex[:12]}", name="finish", arguments=arguments, parse_error=error)
+        ]
+        response.text = ""
+        notes.append("structured final answer (constrained to the finish schema)")
+        return response
+
+    async def _complete(
+        self,
+        request: LLMRequest,
+        mode: str,
+        *,
+        system: str | None = None,
+        response_format: dict[str, Any] | None = None,
+    ) -> LLMResponse:
         sdk = self._sdk
         model = self.model_for(request)
-        system = request.system + (json_protocol(request.tools) if mode == "json" and request.tools else "")
+        if system is None:
+            system = request.system + (json_protocol(request.tools) if mode == "json" and request.tools else "")
         kwargs: dict[str, Any] = {
             "model": model,
             "messages": self.convert(system, request.messages, mode),
             "max_tokens": request.max_tokens,
             "temperature": self.temperature,
         }
-        if mode == "native" and request.tools:
+        if response_format is not None:
+            kwargs["response_format"] = response_format
+        if mode == "native" and request.tools and response_format is None:
             kwargs["tools"] = [
                 {
                     "type": "function",

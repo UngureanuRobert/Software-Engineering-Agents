@@ -29,9 +29,10 @@ request and shortens the oldest tool outputs to fit `ENGINEERING_AGENTS_LLM_CONT
 `OLLAMA_CONTEXT_LENGTH`). `OLLAMA_NUM_PARALLEL` must cover the parallel lanes × benchmark concurrency.
 
 ### 1.3 On the laptop
-Tunnel (keep it open in its own terminal):
+Tunnel (keep it open in its own terminal; it reconnects by itself when the connection drops, and model calls retry
+for about a minute, which covers a reconnect):
 ```bash
-ssh -N -L 11435:127.0.0.1:11434 root@<ip> -p <port> -i ~/.ssh/id_ed25519
+bash scripts/tunnel.sh <ip> <port>
 ```
 Check it:
 ```bash
@@ -46,9 +47,14 @@ ENGINEERING_AGENTS_MODEL_STRONG=qwen3-coder:30b
 ENGINEERING_AGENTS_MODEL_FAST=qwen3-coder:30b
 ENGINEERING_AGENTS_OPENAI_TOOL_MODE=native
 ENGINEERING_AGENTS_LLM_CONTEXT_TOKENS=65536
+ENGINEERING_AGENTS_LLM_MAX_CONCURRENCY=6
 ENGINEERING_AGENTS_GPU_COST_PER_HOUR=<the pod's $/h>
 ```
-Then check the endpoint (it must answer, call a tool with valid arguments, and the speed is printed):
+`ENGINEERING_AGENTS_LLM_MAX_CONCURRENCY` equals `OLLAMA_NUM_PARALLEL`: more calls in flight than the server has slots only queue
+and evict each other's prompt cache.
+
+Then check the endpoint (it must answer, call a tool with valid arguments, give a structured final answer that
+matches a nested schema, and the speed is printed):
 ```bash
 uv run engineering-agents llm check
 ```
@@ -59,6 +65,17 @@ Docker Desktop must be running (sandbox images built with `uv run engineering-ag
 needed for benchmark runs; stop it to free memory.
 
 ### 1.4 Order of runs
+The whole plan runs with one command, one run after the other, and stops at once if the endpoint check fails:
+```bash
+bash scripts/gpu_bench.sh <env file> all qwen3-coder-30b
+```
+Phases: `check`, `dev` (graph on the 24 development tasks), `heldout` (graph, linear and single on the 8 held-out
+tasks), `all`. Logs in `.agents/logs/`. Keep the laptop awake and on power for the whole run: if it sleeps, the
+tunnel drops and the pod is billed while nothing runs. Measured on 2026-11-17 with one RTX A6000: a model call takes ~3 s (median)
+when the slots are not oversubscribed, a graph task ~10–20 minutes; the dev phase is about 2.5 hours, the held-out
+phase about 1.5 hours.
+
+The steps one by one:
 1. Smoke test, one task end to end:
    ```bash
    uv run engineering-agents bench run --mode graph --id shopapi-coupon-max-redemptions --backend docker --label smoke
@@ -97,6 +114,7 @@ run first and a new held-out run afterwards, both reported.
 | every task escalates at intake | `curl` the endpoint; the model tag in `ENGINEERING_AGENTS_MODEL_*` exactly as `ollama list` shows it |
 | tool calls arrive as text | `ENGINEERING_AGENTS_OPENAI_TOOL_MODE=json` (the JSON tool protocol) for models without native tools |
 | long pauses, then timeouts | `OLLAMA_NUM_PARALLEL` too low for the concurrency; lower `--concurrency` or raise it |
+| `structured_ok=False` in the check | the server ignores `response_format`; the forced `finish` then relies on the prompt alone (see the notes) |
 | out of GPU memory | smaller context (`OLLAMA_CONTEXT_LENGTH=32768`), `OLLAMA_KV_CACHE_TYPE=q4_0`, fewer parallel slots |
 
 ## 2. Local stack (Docker Compose)

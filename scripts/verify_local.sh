@@ -69,7 +69,8 @@ image_scan() {
 config_scan() {
   in_docker -v "$HOST_DIR:/repo:ro" -v engineering-agents-trivy-cache:/root/.cache -w /repo "$TRIVY" config --quiet \
     --exit-code 1 --severity MEDIUM,HIGH,CRITICAL --ignorefile .trivyignore.yaml \
-    --skip-dirs targets --skip-dirs dashboard/node_modules --skip-dirs .venv --skip-dirs infra/terraform/.terraform .
+    --skip-dirs targets --skip-dirs dashboard/node_modules --skip-dirs .venv --skip-dirs infra/terraform/.terraform \
+    --skip-dirs .agents --skip-dirs .git --timeout 15m .  # .agents: run data (repos, workspaces), not source
 }
 terraform() {
   local tf=(-v "$HOST_DIR/infra/terraform:/tf" -w /tf "$TERRAFORM")
@@ -83,7 +84,7 @@ kubernetes_render() {
 compose_config() { ENGINEERING_AGENTS_DB_PASSWORD=verify docker compose config -q; }
 scripts_lint() {
   in_docker -v "$HOST_DIR:/repo" -w /repo rhysd/actionlint:1.7.4 -no-color &&
-    in_docker -v "$HOST_DIR:/mnt" koalaman/shellcheck:v0.10.0 /mnt/scripts/kind_local.sh /mnt/scripts/verify_local.sh
+    in_docker -v "$HOST_DIR:/mnt" koalaman/shellcheck:v0.10.0 /mnt/scripts/kind_local.sh /mnt/scripts/verify_local.sh /mnt/scripts/gpu_bench.sh /mnt/scripts/tunnel.sh
 }
 kubernetes() {
   bash scripts/kind_local.sh up &&

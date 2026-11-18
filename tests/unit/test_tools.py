@@ -133,3 +133,81 @@ async def test_format_files_fixes_in_the_sandbox_and_reports_the_rest(ctx, tmp_p
     assert "import os" not in fixed and "values = [1, 2, 3]" in fixed  # unused imports removed, code formatted
     # the test engineer may not reformat application code
     assert (await call(c, "format_files", paths=["app/pricing.py"])).denied
+
+
+async def test_scratch_files_and_existing_tests(ctx) -> None:
+    # found on the development runs: implementation agents wrote scratch test files to try their change, could not
+    # remove them, and a broken one failed validation
+    impl_ctx = ctx("implementation")
+    scratch = await call(impl_ctx, "create_file", path="tests/test_scratch.py", content="def test_x():\n    pass\n")
+    assert scratch.denied and "run_python" in scratch.content
+    assert (await call(impl_ctx, "create_file", path="test_repro.py", content="x = 1\n")).denied
+    # a file this task created inside the subtask's area may be edited and removed again
+    created = await call(impl_ctx, "create_file", path="app/limits.py", content="X = 1\n")
+    impl_ctx.tree = created.tree_out
+    edited = await call(impl_ctx, "replace_in_file", path="app/limits.py", old="X = 1", new="X = 2")
+    assert edited.ok, edited.content
+    impl_ctx.tree = edited.tree_out
+    assert (await call(impl_ctx, "delete_file", path="app/limits.py")).ok
+    # the test agent may clean up its own debug files, never delete an existing test
+    tests_ctx = ctx("test_engineer", Scope(tests_only=True))
+    debug = await call(tests_ctx, "create_file", path="tests/test_debug.py", content="def test_d():\n    pass\n")
+    tests_ctx.tree = debug.tree_out
+    assert (await call(tests_ctx, "delete_file", path="tests/test_debug.py")).ok
+    existing = await call(tests_ctx, "delete_file", path="tests/test_pricing.py")
+    assert existing.denied and "existing test file" in existing.content
+    # not even the single agent (the deletion would fail validation later anyway; now it learns at once), and not
+    # through a patch either
+    single = ctx("engineer", Scope(unrestricted=True))
+    assert (await call(single, "delete_file", path="tests/test_pricing.py")).denied
+    removal = "--- a/tests/test_pricing.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-from app.pricing import tax\n"
+    via_patch = await call(single, "apply_patch", patch=removal)
+    assert via_patch.denied and "existing test file" in via_patch.content
+
+
+async def test_run_python_tries_code_without_keeping_anything(ctx) -> None:
+    from engineering_agents.sandbox.local import LocalBackend
+
+    c = ctx("implementation")
+    c.sandbox = LocalBackend(allow=True)
+    code = (
+        "from pathlib import Path\nfrom app.pricing import tax\n"
+        "Path('scratch.txt').write_text('x')\nprint('tax', tax)\n"
+    )
+    out = await call(c, "run_python", code=code)
+    assert out.ok and out.content.startswith("exit code 0") and "tax <function tax" in out.content, out.content
+    assert out.sandbox_runs == 1 and not out.tree_out and not out.changed
+    assert not (c.workspace.path / "scratch.txt").exists()
+    failing = await call(c, "run_python", code="raise SystemExit('boom')")
+    assert not failing.ok and "exit code 1" in failing.content and "boom" in failing.content
+    assert (await call(c, "run_python", code="print(1)\x00")).error == "invalid_arguments"
+    assert (await call(ctx("reviewer"), "run_python", code="print(1)")).denied
+
+
+async def test_a_missed_edit_shows_the_closest_text(ctx) -> None:
+    # found on the development runs: edits failed again and again on text the model recalled slightly wrong
+    from engineering_agents.tools.impl import closest_region
+
+    c = ctx()
+    out = await call(c, "replace_in_file", path="app/pricing.py", old="def tax(amount, rate):", new="x")
+    assert out.error == "no_unique_match" and "closest text" in out.content and "def tax(" in out.content
+    assert closest_region("a = 1\nb = 2\n", "something else entirely") == ""
+    assert closest_region("x = 1\ndef tax(amount_cents: int):\n    pass\n", "def tax(amount):").splitlines()[1] == (
+        "    2  def tax(amount_cents: int):"
+    )
+
+
+async def test_a_selection_without_tests_is_explained(ctx) -> None:
+    # found on the development runs: selections that matched no test (pytest exit code 5), tried again and again
+    from engineering_agents.sandbox.base import SandboxResult
+    from engineering_agents.sandbox.commands import JUNIT_PATH
+
+    class NoTests:
+        async def run(self, request):  # type: ignore[no-untyped-def]
+            junit = b'<?xml version="1.0"?><testsuites><testsuite tests="0"/></testsuites>'
+            return SandboxResult(exit_code=5, stdout="", stderr="", duration_s=0.1, collected={JUNIT_PATH: junit})
+
+    c = ctx("implementation")
+    c.sandbox = NoTests()  # type: ignore[assignment]
+    out = await call(c, "run_tests", selection=["tests/test_pricing.py"], keyword="nothing_matches_this")
+    assert not out.ok and "exit code 5" in out.content and "no test was collected" in out.content

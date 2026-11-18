@@ -61,7 +61,10 @@ from engineering_agents.tools import impl as _impl  # noqa: F401  (registers the
 from engineering_agents.tools.base import REGISTRY, Scope, ToolContext, invoke
 from engineering_agents.validation.pipeline import run_checks
 
-LLM_ATTEMPTS = 3
+# Retryable model errors (connection refused, timeouts, 5xx) are retried for about a minute (2+4+8+16+30 s): long
+# enough for the SSH tunnel to a rented GPU to reconnect, instead of failing the whole node.
+LLM_ATTEMPTS = 6
+LLM_BACKOFF_MAX_S = 30
 
 
 class Activities:
@@ -89,7 +92,7 @@ class Activities:
             output.reused = True
             return output
         messages = self.rt.transcripts.load(inp.transcript_id)[: inp.seq]
-        tools = [ToolSchema(**REGISTRY[name].schema()) for name in inp.tools if name in REGISTRY]
+        tools = [] if inp.force_finish else [ToolSchema(**REGISTRY[n].schema()) for n in inp.tools if n in REGISTRY]
         tools.append(ToolSchema(name="finish", description=inp.finish_description, parameters=inp.finish_schema))
         agent = AGENTS[inp.agent]
         messages, shortened = fit_context(messages, self.rt.settings.context_budget(), system=agent.system, tools=tools)
@@ -100,6 +103,7 @@ class Activities:
             tools=tools,
             max_tokens=self.rt.settings.llm_max_output_tokens,
             metadata={"agent": inp.agent, "task": inp.task_id, "node": inp.node_id},
+            response_schema=inp.finish_schema if inp.force_finish else None,
         )
         response = None
         provider = self.rt.provider.name
@@ -126,7 +130,7 @@ class Activities:
                         span.record_exception(exc)
                         raise
                     LLM_CALLS.labels(provider, requested, inp.agent, "retry").inc()
-                    await asyncio.sleep(2**attempt)
+                    await asyncio.sleep(min(LLM_BACKOFF_MAX_S, 2**attempt))
             assert response is not None
             span.set_attribute("gen_ai.response.model", response.model)
             span.set_attribute("gen_ai.usage.input_tokens", response.usage.input_tokens)

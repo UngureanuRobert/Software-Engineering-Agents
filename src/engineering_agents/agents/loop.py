@@ -3,10 +3,19 @@
 Deterministic and engine-agnostic: every model step and every tool call goes through the executor, so under Temporal
 each one is a separate, retryable activity and a crashed worker resumes at the next step. Tool calls run one at a
 time so the workspace checkpoint advances deterministically (each write returns the next tree).
+
+Three guards against the ways local models lose a node (all seen on the development tasks):
+- a few steps before the limit the agent is told how many are left;
+- the last step, and the step after two rejected ``finish`` calls in a row, only offer ``finish`` with the answer
+  constrained to its schema (the server enforces the JSON shape while the model writes);
+- a tool called again with the same arguments on an unchanged checkpoint gets the earlier result back with a note
+  instead of running again (the same tests rerun without any edit in between; on a local check, a small model sent
+  the same failing edit 25 times in a row). Tool results depend only on their arguments and the checkpoint.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
@@ -22,10 +31,44 @@ from engineering_agents.engine.protocol import (
     TranscriptStart,
 )
 from engineering_agents.llm.coerce import coerce_for, example_for
-from engineering_agents.llm.types import Message
+from engineering_agents.llm.types import Message, ToolCall
 
 MAX_TEXT_NUDGES = 2
 EDITING_AGENTS = {"implementation", "test_engineer", "engineer"}  # their work is the tree, not the report
+WRAP_UP_STEPS = 4  # the agent is warned this many steps before its limit
+FORCE_AFTER_INVALID = 2  # rejected finish calls in a row before the answer is constrained to the schema
+
+
+def step_note(step: int, max_steps: int, invalid_finishes: int, agent: str) -> tuple[str, bool]:
+    """(orchestrator note before this step, whether the step only offers a schema-constrained ``finish``)."""
+    if step == max_steps:
+        return (
+            "This is your last step: no more tool calls. Give your final result now, based on what you have done "
+            "and found so far.",
+            True,
+        )
+    if invalid_finishes >= FORCE_AFTER_INVALID:
+        return (
+            "Your `finish` arguments were rejected twice. Give your final result now, in the required structure.",
+            True,
+        )
+    if max_steps > 2 * WRAP_UP_STEPS and step == max_steps - WRAP_UP_STEPS:
+        note = f"{WRAP_UP_STEPS + 1} steps left (of {max_steps}). Wrap up and call `finish`."
+        if agent in EDITING_AGENTS:
+            note += " Validation runs the whole test suite, lint and type checks after you; do not repeat them all."
+        return note, False
+    return "", False
+
+
+def call_key(call: ToolCall, tree: str) -> str:
+    return f"{call.name}\n{json.dumps(call.arguments, sort_keys=True, default=str)}\n{tree}"
+
+
+def repeat_note(earlier: int, repeats: int, ok: bool) -> str:
+    note = f"(not run again: you sent this exact call at step {earlier} and no file has changed since; same result"
+    if not ok and repeats >= 2:
+        note += ". Repeating it will not change the result: read the current file content and change your approach"
+    return note + ")"
 
 
 class AgentRun(BaseModel):
@@ -91,19 +134,16 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
     tree = run.tree
     usage = Usage()
     nudges = 0
+    invalid_finishes = 0
+    known_results: dict[str, tuple[int, str, bool, int]] = {}  # call_key -> (step, content, ok, repeats)
     max_steps = run.max_steps or agent.max_steps
     schema = finish_schema(agent.output)
     for step in range(1, max_steps + 1):
-        if step == max_steps:
+        note, force = step_note(step, max_steps, invalid_finishes, run.agent)
+        if note:
             await ex.call(
                 "transcript_append",
-                TranscriptAppend(
-                    transcript_id=transcript_id,
-                    seq=seq,
-                    message=Message(
-                        role="system", content="This is your last step. Call `finish` now with what you have."
-                    ),
-                ),
+                TranscriptAppend(transcript_id=transcript_id, seq=seq, message=Message(role="system", content=note)),
                 Ack,
             )
             seq += 1
@@ -118,6 +158,7 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
                 finish_schema=schema,
                 finish_description=agent.finish_description,
                 role=agent.role,
+                force_finish=force,
             )
         )
         usage = usage.add(out.usage)
@@ -155,6 +196,7 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
                     except ValidationError as exc:
                         error = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:6])
                         error += shape_hints(agent.output, exc)
+                invalid_finishes = invalid_finishes + 1 if error else 0
                 content = (
                     f"invalid finish output: {error}. Call finish again with corrected arguments."
                     if error
@@ -173,10 +215,13 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
                 )
                 seq += 1
                 continue
-            if finished is not None or usage.tool_calls >= run.max_tool_calls:
-                reason = (
-                    "skipped: finish was already called" if finished is not None else "skipped: tool budget used up"
-                )
+            if finished is not None or force or usage.tool_calls >= run.max_tool_calls:
+                if finished is not None:
+                    reason = "skipped: finish was already called"
+                elif force:
+                    reason = "skipped: this step only accepts `finish`"
+                else:
+                    reason = "skipped: tool budget used up"
                 await ex.call(
                     "transcript_append",
                     TranscriptAppend(
@@ -189,6 +234,29 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
                     Ack,
                 )
                 seq += 1
+                continue
+            key = call_key(call, tree)
+            if key in known_results:
+                earlier, content, ok, repeats = known_results[key]
+                known_results[key] = (earlier, content, ok, repeats + 1)
+                content = f"{repeat_note(earlier, repeats + 1, ok)}\n{content}"
+                await ex.call(
+                    "transcript_append",
+                    TranscriptAppend(
+                        transcript_id=transcript_id,
+                        seq=seq,
+                        message=Message(
+                            role="tool",
+                            tool_call_id=call.id,
+                            name=call.name,
+                            content=content,
+                            is_error=not ok,
+                        ),
+                    ),
+                    Ack,
+                )
+                seq += 1
+                usage.tool_calls += 1
                 continue
             result = await ex.tool_call(
                 ToolCallInput(
@@ -212,6 +280,8 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
             usage.policy_denials += int(result.denied)
             usage.sandbox_runs += result.sandbox_runs
             usage.sandbox_seconds += result.sandbox_seconds
+            if not result.denied and result.tree_out in ("", tree):
+                known_results[key] = (step, result.content, result.ok, 0)  # nothing changed: same call, same result
             if result.tree_out:
                 tree = result.tree_out
         if finished is not None:

@@ -22,17 +22,18 @@ READ = {
     "git_log",
 }
 EDIT = {"replace_in_file", "apply_patch", "create_file", "delete_file", "format_files"}
+EXEC = {"run_tests", "run_lint", "run_typecheck", "run_python"}  # results depend only on the checkpoint and arguments
 
 AGENT_TOOLS: dict[str, set[str]] = {
     "intake": {"list_dir", "read_file", "search_code", "rank_files"},
     "repo_analysis": READ,
     "supervisor": {"list_dir", "read_file", "search_code", "find_symbol", "outline", "related_tests"},
-    "implementation": READ | EDIT | {"run_tests", "run_lint", "add_dependency"},
-    "test_engineer": READ | EDIT | {"run_tests", "run_lint"},
-    "failure_analysis": READ | {"run_tests"},
+    "implementation": READ | EDIT | {"run_tests", "run_lint", "run_python", "add_dependency"},
+    "test_engineer": READ | EDIT | {"run_tests", "run_lint", "run_python"},
+    "failure_analysis": READ | {"run_tests", "run_python"},
     "reviewer": READ,
     "security": READ,
-    "engineer": READ | EDIT | {"run_tests", "run_lint", "run_typecheck", "add_dependency"},
+    "engineer": READ | EDIT | {"run_tests", "run_lint", "run_typecheck", "run_python", "add_dependency"},
 }
 
 DEPENDENCY_FILES = ("requirements*.txt", "*/requirements*.txt")
@@ -71,6 +72,23 @@ def patch_targets(patch: str) -> list[tuple[str, bool]]:
     return sorted(targets.items())
 
 
+def patch_deletions(patch: str) -> list[str]:
+    """Files a unified diff deletes (the new side is /dev/null)."""
+    deleted: list[str] = []
+    old_side = ""
+    for line in patch.splitlines():
+        if line.startswith("--- "):
+            old_side = line[4:].split("\t")[0].strip()
+        elif line.startswith("+++ ") and line[4:].split("\t")[0].strip() == "/dev/null" and old_side != "/dev/null":
+            deleted.append(old_side[2:] if old_side.startswith("a/") else old_side)
+    return deleted
+
+
+def in_base(ctx: ToolContext, path: str) -> bool:
+    """Whether the file exists in the task's base commit (as opposed to one created while working on the task)."""
+    return ctx.store.read_file(ctx.repo, ctx.base_sha, path) is not None
+
+
 def check_write_path(ctx: ToolContext, path: str, *, creating: bool) -> None:
     if any(fnmatch.fnmatch(path, p) for p in PROTECTED) or path.startswith(".git/") or path == ".git":
         raise PolicyDenied(f"{path} is protected (CI / version control configuration)")
@@ -81,19 +99,36 @@ def check_write_path(ctx: ToolContext, path: str, *, creating: bool) -> None:
         return
     if scope.tests_only:
         if not is_test_file(path):
-            raise PolicyDenied(f"{ctx.agent} may only change test files; {path} is not a test file")
+            raise PolicyDenied(
+                f"{ctx.agent} may only change test files; {path} is not a test file. If the code under test looks "
+                "wrong, say so in your report: the implementation agent fixes code"
+            )
         return
-    if is_test_file(path) and ctx.agent == "implementation" and path not in scope.files and not creating:
-        # the implementation agent may add tests next to its change but does not edit existing ones
-        raise PolicyDenied(f"{path} is an existing test; the Test Engineering agent owns tests")
+    if is_test_file(path) and ctx.agent == "implementation" and path not in scope.files:
+        # Tests belong to the Test Engineering agent. Found on the development runs: implementation agents wrote
+        # scratch test files to try their change, could not remove them, and a broken one failed validation.
+        raise PolicyDenied(
+            f"{path} is a test file; the Test Engineering agent writes tests. To try your change out, use run_python."
+        )
     if path in scope.files:
         return
-    if creating and any(path.startswith(d.rstrip("/") + "/") for d in scope.dirs):
-        return
-    if creating and is_test_file(path):
+    if not creating and not in_base(ctx, path) and _in_new_area(scope, path):
+        return  # a file this task created may be edited again
+    if creating and _in_new_area(scope, path):
         return
     allowed = ", ".join(scope.files + [d + "/" for d in scope.dirs]) or "nothing"
     raise PolicyDenied(f"{path} is outside this subtask's file scope ({allowed}); report it in needs_scope instead")
+
+
+def _in_new_area(scope: Any, path: str) -> bool:
+    return any(path.startswith(d.rstrip("/") + "/") for d in scope.dirs)
+
+
+def check_delete(ctx: ToolContext, path: str) -> None:
+    """Nobody deletes a test file of the base commit (an immediate refusal instead of a validation failure later);
+    files created while working on the task may be removed again (scratch files)."""
+    if is_test_file(path) and in_base(ctx, path):
+        raise PolicyDenied(f"{path} is an existing test file; deleting tests is not allowed")
 
 
 def authorize(ctx: ToolContext, spec: ToolSpec, args: Any) -> None:
@@ -103,8 +138,13 @@ def authorize(ctx: ToolContext, spec: ToolSpec, args: Any) -> None:
     if spec.category != "write":
         return
     if spec.name == "apply_patch":
-        for path, created in patch_targets(getattr(args, "patch", "")):
+        patch = getattr(args, "patch", "")
+        for path in patch_deletions(patch):
+            check_delete(ctx, path)
+        for path, created in patch_targets(patch):
             check_write_path(ctx, path, creating=created)
         return
     for path in _paths(args):
+        if spec.name == "delete_file":
+            check_delete(ctx, path)
         check_write_path(ctx, path, creating=spec.name == "create_file")

@@ -29,4 +29,8 @@ def make_provider(settings: Settings) -> Provider:
         provider = ScriptedProvider()
     if settings.cassette_mode == "record":
         provider = RecordingProvider(provider, settings.cassette_dir)
+    if settings.llm_max_concurrency > 0:
+        from engineering_agents.llm.limit import LimitedProvider
+
+        provider = LimitedProvider(provider, settings.llm_max_concurrency)
     return provider

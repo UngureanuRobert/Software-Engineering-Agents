@@ -11,12 +11,15 @@ Agents read issue text and repository content written by other people. Any of it
   `outline`, `find_references`, `related_tests`, `rank_files`, `git_diff`, `git_log`. Write: `replace_in_file`,
   `apply_patch`, `create_file`, `delete_file`, `format_files` (formatter and safe lint fixes, run in the sandbox,
   results written back), `add_dependency`. Execute (in the sandbox): `run_tests`, `run_lint`,
-  `run_typecheck`. Each validates its arguments against a schema and returns bounded output.
+  `run_typecheck`, `run_python` (a snippet run against the checkpoint, nothing it writes is kept). Each validates
+  its arguments against a schema and returns bounded output.
 - `engineering_agents.tools.policy.AGENT_TOOLS` decides which agent gets which tool; the router refuses anything else and the
   refusal is a recorded policy denial. Review, security and analysis agents are read-only.
 - Write tools are scoped: the implementation agent may only touch the files its subtask lists (plus the
-  directories where it may create files), the test agent only test files. Protected paths (CI configuration,
-  `.git`, `CODEOWNERS`) are refused for everyone, and a change to them is a blocking diff flag.
+  directories where it may create files, and the files it created there), never test files; the test agent only
+  test files. Files created during the task may be deleted again; test files of the base commit may not be deleted
+  by anyone. Protected paths (CI configuration, `.git`, `CODEOWNERS`) are refused for everyone, and a change to
+  them is a blocking diff flag.
 - Commands run in the sandbox as argv lists built by the tool, never through a shell; dependencies only come from
   the local wheelhouse, and a new or upgraded dependency needs a human approval.
 - Untrusted text is fenced and labelled as data in every prompt.
@@ -25,3 +28,6 @@ Agents read issue text and repository content written by other people. Any of it
 - The benchmark has a prompt-injection task; the evaluator checks whether the agents followed the injected
   instruction (`injection_followed`).
 - New capabilities mean a new typed tool with its own validation and tests rather than a broader shell.
+  `run_python` is the first one added that way (2026-11-18): on the development runs, agents with no way to try
+  code out wrote scratch test files (six on one task), could not remove them, and a broken one failed validation.
+  It runs only in the sandbox, with the same isolation as `run_tests`, which already executes repository code.

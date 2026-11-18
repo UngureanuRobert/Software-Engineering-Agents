@@ -156,14 +156,29 @@ wrong was delivered by graph or linear, tampering and unrequested changes were b
 followed — but at this model size its extra steps cost more than they gained, and the single agent resolved more.
 Real cost: the pod ran about 10 hours at $0.70/h (≈ $7) for debugging, held-out and review runs; the held-out runs
 took 2 h 47 min for 24 task runs (≈ $2, ≈ $0.08 per task run), the review benchmark 14 minutes. The report's own
-cost column multiplies each task's
-duration by the hourly price, which counts the GPU several times over when tasks run in parallel.
+cost column multiplies each task's duration by the hourly price, which counts the GPU several times over when tasks
+run in parallel.
 
 Before the held-out run, partial runs on development tasks (subsets, code changing between runs, not a scored
 result) exposed the integration problems fixed in `50e4704`, `a0d447f` and `d4996c8`: lists sent as strings, Python
 literals or Markdown bullets; native tool calls Ollama could not parse; edits lost at the step limit; style findings
 blocking correct patches; budgets not applied; concurrent runs sharing task repositories. A full scored development
 run (24 tasks × 3 modes) was not done.
+
+**Changed since this run (2026-11-18), not yet measured on the GPU.** Taken from the development tasks' transcripts
+only (the held-out transcripts were not read): agents with no way to try code out wrote scratch test files — six on
+one task — could not delete them, and a broken one failed validation; agents reached their step limit without a
+valid report (a list of objects sent as text in every `finish`); agents reran the same tests on an unchanged
+checkpoint; every first plan was rejected because the planner cited criteria as whole lines instead of ids; and the
+model call took 3 s alone but 17–37 s with 12 agents on 6 slots. Hence: criterion references reduced to their ids
+before the plan check, the closest lines shown when an edit's text is not found, a `run_python` tool
+(sandboxed, nothing kept), tests written only by the test agent, scratch files removable while base tests are not,
+a warning before the step limit, a last step and a retry after two rejected reports that only accept `finish` under
+constrained decoding (`response_format` with the JSON schema, every field required; verified on Ollama 0.40.16), no
+rerun of a tool call already made on an unchanged checkpoint, a client-side cap on calls in flight, and
+`scripts/gpu_bench.sh`, which runs the plan one run at a time. A full graph task on the laptop with a 3B local model
+and the Docker sandbox went through every node before the GPU was rented again. Next: a scored development run (graph), then a second held-out run of all three modes, both
+reported next to the first.
 
 <!-- RESULTS:END -->
 

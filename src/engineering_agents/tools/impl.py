@@ -4,6 +4,7 @@ it and turn the result into a new checkpoint commit; exec tools run typed comman
 from __future__ import annotations
 
 import asyncio
+import difflib
 import re
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from engineering_agents.analysis.junit import parse_junit
-from engineering_agents.analysis.pyindex import RepoIndex, is_test_file, references
+from engineering_agents.analysis.pyindex import RepoIndex, references
 from engineering_agents.analysis.static import parse_format_check, parse_mypy, parse_ruff_json, relativize
 from engineering_agents.repo.gitutil import GitError
 from engineering_agents.repo.gitutil import apply_patch as git_apply
@@ -253,6 +254,22 @@ async def git_log(ctx: ToolContext, args: LogArgs) -> ToolOutput:
 # ---- write -------------------------------------------------------------------------------------------------------
 
 
+def closest_region(text: str, old: str, *, min_ratio: float = 0.6) -> str:
+    """The lines of ``text`` that look most like the start of ``old``, numbered, for a model whose ``old`` did not
+    match (found on the development runs: edits failed again and again on text copied from memory)."""
+    lines = text.splitlines()
+    wanted = [line for line in old.splitlines() if line.strip()]
+    if not lines or not wanted:
+        return ""
+    first = wanted[0].strip()
+    scores = [difflib.SequenceMatcher(None, line.strip(), first).ratio() for line in lines]
+    best = max(range(len(lines)), key=scores.__getitem__)
+    if scores[best] < min_ratio:
+        return ""
+    start, end = max(0, best - 1), min(len(lines), best + len(old.splitlines()) + 1)
+    return "\n".join(f"{i + 1:>5}  {lines[i]}" for i in range(start, end))[:2_000]
+
+
 class ReplaceArgs(BaseModel):
     path: str
     old: str = Field(min_length=1, description="exact text to replace, including indentation")
@@ -280,6 +297,10 @@ async def replace_in_file(ctx: ToolContext, args: ReplaceArgs) -> ToolOutput:
             stripped = args.old.strip()
             if stripped and stripped in text:
                 hint = " (the text exists with different leading/trailing whitespace; copy it exactly from read_file)"
+            else:
+                region = closest_region(text, args.old)
+                if region:
+                    hint = f". The closest text in the file (line numbers are not part of it):\n{region}"
         return ToolOutput(
             ok=False,
             content=f"`old` occurs {found} times in {args.path}, expected {args.count}{hint}",
@@ -346,8 +367,6 @@ async def delete_file(ctx: ToolContext, args: DeleteArgs) -> ToolOutput:
     path = ctx.workspace.resolve_path(args.path, for_write=True)
     if not path.is_file():
         return ToolOutput(ok=False, content=f"{args.path} does not exist", error="not_found")
-    if is_test_file(args.path) and not ctx.scope.unrestricted:
-        raise PolicyDenied("deleting test files is not allowed")
     path.unlink()
     tree = _checkpoint(ctx, f"delete {args.path}")
     return ToolOutput(ok=True, content=f"deleted {args.path}", changed=True, tree_out=tree)
@@ -448,6 +467,12 @@ async def run_tests(ctx: ToolContext, args: TestsArgs) -> ToolOutput:
         + ("; TIMED OUT" if result.timed_out else "")
         + ("; OUT OF MEMORY" if result.oom_killed else "")
     ]
+    if result.exit_code == 5:
+        # found on the development runs: agents ran selections that matched no test (36 times) and tried again
+        lines.append(
+            "no test was collected: check the file path or node id (tests live under tests/, files named "
+            "test_*.py) and the -k expression"
+        )
     for case in report.failing()[:8]:
         lines.append(f"\nFAILED {case.nodeid}: {case.message[:300]}\n{case.text[-1200:]}")
     if report.parse_error:
@@ -528,6 +553,40 @@ async def format_files(ctx: ToolContext, args: FormatArgs) -> ToolOutput:
         content=text,
         changed=bool(changed),
         tree_out=tree,
+        sandbox_runs=1,
+        sandbox_seconds=result.duration_s,
+    )
+
+
+class PythonArgs(BaseModel):
+    code: str = Field(
+        min_length=1,
+        max_length=8_000,
+        description="Python source to run from the repository root (its packages are importable); print what you "
+        "want to see",
+    )
+
+
+@tool(
+    "run_python",
+    "Run a short Python snippet in the sandbox against the current checkpoint, e.g. to reproduce the bug or try the "
+    "changed function on a few inputs. No network; nothing it writes is kept. Returns the exit code and the output. "
+    "Use it instead of creating scratch files.",
+    PythonArgs,
+    "exec",
+)
+async def run_python(ctx: ToolContext, args: PythonArgs) -> ToolOutput:
+    if "\x00" in args.code:
+        return ToolOutput(ok=False, content="the code contains a NUL character", error="invalid_arguments")
+    result = await _sandbox(ctx, ["python", "-c", args.code], timeout=60)
+    status = f"exit code {result.exit_code}" + ("; TIMED OUT after 60 s" if result.timed_out else "")
+    status += "; OUT OF MEMORY" if result.oom_killed else ""
+    output = (result.stdout + ("\n" if result.stdout and result.stderr else "") + result.stderr).strip()
+    if len(output) > 6_000:
+        output = f"... [{len(output) - 6_000} characters omitted] ...\n{output[-6_000:]}"
+    return ToolOutput(
+        ok=result.ok,
+        content=f"{status}\n{output or '(no output)'}",
         sandbox_runs=1,
         sandbox_seconds=result.duration_s,
     )

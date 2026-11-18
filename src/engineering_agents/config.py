@@ -77,6 +77,10 @@ class Settings(BaseSettings):
         default=0, description="the model's context window; 0: 65536 (keep it equal to the server's window)"
     )
     llm_temperature: float = 0.0
+    llm_max_concurrency: int = Field(
+        default=0,
+        description="model calls in flight from this process; set it to the server's parallel slots (0: no limit)",
+    )
     gpu_cost_per_hour: float = 0.0
     cassette_mode: Literal["off", "record", "replay"] = "off"
     cassette_dir: Path = ROOT / "evals" / "cassettes"

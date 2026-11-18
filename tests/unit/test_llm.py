@@ -129,3 +129,163 @@ async def test_server_side_tool_parse_failure_falls_back_to_the_json_protocol() 
     }
     assert "JSON protocol" in " ".join(response.notes)
     assert "tools" in seen[0] and "tools" not in seen[-1] and "# Tools" in seen[-1]["messages"][0]["content"]
+
+
+def _openai_provider(server):  # type: ignore[no-untyped-def]
+    import httpx
+    from openai import AsyncOpenAI
+
+    from engineering_agents.llm.openai_provider import OpenAICompatProvider
+
+    provider = OpenAICompatProvider(base_url="http://ollama.test/v1", model_strong="qwen3-coder:30b")
+    provider.client = AsyncOpenAI(
+        base_url="http://ollama.test/v1",
+        api_key="x",
+        max_retries=0,
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(server)),
+    )
+    return provider
+
+
+def _chat_reply(body: dict, content: str):  # type: ignore[no-untyped-def]
+    import httpx
+
+    return httpx.Response(
+        200,
+        json={
+            "id": "x",
+            "object": "chat.completion",
+            "created": 0,
+            "model": body["model"],
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+        },
+    )
+
+
+FINISH_SCHEMA = {
+    "type": "object",
+    "properties": {"summary": {"type": "string"}, "criteria": {"type": "array", "items": {"type": "object"}}},
+    "required": ["summary", "criteria"],
+}
+
+
+def _final_request():  # type: ignore[no-untyped-def]
+    from engineering_agents.llm.types import LLMRequest, Message, ToolCall, ToolSchema
+
+    history = [
+        Message(role="user", content="issue"),
+        Message(role="assistant", tool_calls=[ToolCall(id="c1", name="read_file", arguments={"path": "a.py"})]),
+        Message(role="tool", tool_call_id="c1", name="read_file", content="def f(): ..."),
+    ]
+    return LLMRequest(
+        system="You are the Intake agent.",
+        messages=history,
+        tools=[ToolSchema(name="finish", description="Submit.", parameters=FINISH_SCHEMA)],
+        response_schema=FINISH_SCHEMA,
+    )
+
+
+async def test_structured_final_answer_uses_constrained_decoding() -> None:
+    # found on the development runs: a local model sent a list of objects as Markdown text in every finish call until
+    # the step limit; under constrained decoding the server only lets it write JSON of the finish schema
+    import json as _json
+
+    seen: list[dict] = []
+
+    def server(request):  # type: ignore[no-untyped-def]
+        body = _json.loads(request.content)
+        seen.append(body)
+        return _chat_reply(body, '{"summary": "s", "criteria": [{"id": "AC1", "text": "t"}]}')
+
+    response = await _openai_provider(server).complete(_final_request())
+    assert [c.name for c in response.tool_calls] == ["finish"] and not response.tool_calls[0].parse_error
+    assert response.tool_calls[0].arguments["criteria"] == [{"id": "AC1", "text": "t"}]
+    body = seen[0]
+    assert body["response_format"]["type"] == "json_schema"
+    assert body["response_format"]["json_schema"]["schema"] == FINISH_SCHEMA
+    assert "tools" not in body and "matches this JSON schema" in body["messages"][0]["content"]
+    # the history travels as text (no tool-role messages without tools)
+    assert {m["role"] for m in body["messages"]} <= {"system", "user", "assistant"}
+
+
+async def test_structured_answer_without_server_support_falls_back_to_the_prompt() -> None:
+    import json as _json
+
+    import httpx
+
+    seen: list[dict] = []
+
+    def server(request):  # type: ignore[no-untyped-def]
+        body = _json.loads(request.content)
+        seen.append(body)
+        if "response_format" in body:
+            return httpx.Response(400, json={"error": {"message": "response_format is not supported"}})
+        return _chat_reply(body, '```json\n{"summary": "s", "criteria": []}\n```')
+
+    response = await _openai_provider(server).complete(_final_request())
+    assert response.tool_calls[0].arguments == {"summary": "s", "criteria": []}
+    assert "response_format" in seen[0] and "response_format" not in seen[1]
+    assert any("schema was given in the prompt" in n for n in response.notes)
+
+
+async def test_unparseable_structured_answer_is_reported_to_the_model() -> None:
+    def server(request):  # type: ignore[no-untyped-def]
+        import json as _json
+
+        return _chat_reply(_json.loads(request.content), "Here are the criteria: AC1 ...")
+
+    response = await _openai_provider(server).complete(_final_request())
+    assert response.tool_calls[0].name == "finish" and response.tool_calls[0].parse_error
+
+
+async def test_limited_provider_caps_calls_in_flight() -> None:
+    import asyncio
+
+    from engineering_agents.llm.limit import LimitedProvider
+    from engineering_agents.llm.types import LLMRequest, LLMResponse, Message, Provider
+
+    class Slow(Provider):
+        name = "slow"
+
+        def __init__(self) -> None:
+            self.active = 0
+            self.peak = 0
+
+        async def complete(self, request: LLMRequest) -> LLMResponse:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            await asyncio.sleep(0.01)
+            self.active -= 1
+            return LLMResponse(text="ok")
+
+    inner = Slow()
+    limited = LimitedProvider(inner, 2)
+    request = LLMRequest(system="s", messages=[Message(role="user", content="x")])
+    results = await asyncio.gather(*(limited.complete(request) for _ in range(7)))
+    assert len(results) == 7 and inner.peak == 2 and limited.name == "slow"
+
+
+def test_factory_wraps_the_provider_when_a_limit_is_set(tmp_path: Path) -> None:
+    from engineering_agents.config import Settings
+    from engineering_agents.llm.factory import make_provider
+    from engineering_agents.llm.limit import LimitedProvider
+
+    settings = Settings(_env_file=None, llm_provider="fake", llm_max_concurrency=6)  # type: ignore[call-arg]
+    provider = make_provider(settings)
+    assert isinstance(provider, LimitedProvider) and provider.limit == 6
+    assert not isinstance(make_provider(Settings(_env_file=None, llm_provider="fake")), LimitedProvider)  # type: ignore[call-arg]
+
+
+def test_constrained_answers_require_every_field() -> None:
+    # found on a local check: under constraint a 3B model answered a forced plan without any subtask (the field has a
+    # default, so the schema let it leave it out)
+    from engineering_agents.agents.loop import finish_schema
+    from engineering_agents.domain.models import Plan
+    from engineering_agents.llm.openai_provider import require_all
+
+    schema = require_all(finish_schema(Plan))
+    assert "subtasks" in schema["required"]
+    subtask = schema["$defs"]["Subtask"]
+    assert set(subtask["required"]) == set(subtask["properties"])
+    assert finish_schema(Plan).get("required", []) != schema["required"]  # the model's own schema is unchanged

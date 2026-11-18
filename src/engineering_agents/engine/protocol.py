@@ -48,6 +48,9 @@ class LLMStepInput(BaseModel):
     finish_schema: dict[str, Any]
     finish_description: str
     role: str = "strong"
+    force_finish: bool = Field(
+        default=False, description="only `finish` is offered and the answer is constrained to its schema"
+    )
 
 
 class LLMStepOutput(BaseModel):

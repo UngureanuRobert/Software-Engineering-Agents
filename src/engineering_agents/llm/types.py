@@ -50,6 +50,11 @@ class LLMRequest(BaseModel):
     tools: list[ToolSchema] = Field(default_factory=list)
     max_tokens: int = 8_192
     metadata: dict[str, str] = Field(default_factory=dict)
+    response_schema: dict[str, Any] | None = Field(
+        default=None,
+        description="the answer must be the `finish` arguments, one JSON object of this schema; `tools` then holds "
+        "only `finish`. Providers with constrained decoding (Ollama, vLLM) enforce the schema while the model writes.",
+    )
 
 
 class LLMResponse(BaseModel):

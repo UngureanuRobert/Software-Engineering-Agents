@@ -120,3 +120,81 @@ async def test_merge_and_deliver(tmp_path: Path, make_repo) -> None:
     assert out.delivery.branch == "engineering-agents/t"
     assert store.resolve("sample", "engineering-agents/t") == out.delivery.commit
     assert store.git("sample").run("rev-list", "--count", f"{base}..engineering-agents/t").strip() == "1"  # squashed
+
+
+async def test_forced_finish_offers_only_finish_with_its_schema(tmp_path: Path, make_repo) -> None:
+    store, _ = make_repo()
+    provider = ScriptedProvider({"reviewer": [respond("", [("finish", {"verdict": "approve"})])]})
+    acts = Activities(runtime(tmp_path, store, provider))
+    await acts.transcript_start(TranscriptStart(transcript_id="t/n", messages=[Message(role="user", content="go")]))
+    schema = {"type": "object", "properties": {"verdict": {"type": "string"}}, "required": ["verdict"]}
+    out = await acts.llm_step(
+        LLMStepInput(
+            task_id="t",
+            node_id="n",
+            agent="reviewer",
+            transcript_id="t/n",
+            seq=1,
+            tools=["read_file", "search_code"],
+            finish_schema=schema,
+            finish_description="done",
+            force_finish=True,
+        )
+    )
+    request = provider.calls[0]
+    assert [t.name for t in request.tools] == ["finish"] and request.response_schema == schema
+    assert out.tool_calls[0].name == "finish"
+
+
+async def test_model_errors_are_retried_for_about_a_minute(tmp_path: Path, make_repo, monkeypatch) -> None:
+    # a dropped SSH tunnel to the GPU must not fail the node: the tunnel reconnects within seconds
+    import engineering_agents.engine.activities as activities
+    from engineering_agents.llm.types import LLMError, LLMRequest, LLMResponse, Provider
+
+    delays: list[float] = []
+
+    async def no_wait(seconds: float) -> None:
+        delays.append(seconds)
+
+    monkeypatch.setattr(activities.asyncio, "sleep", no_wait)
+
+    class Flaky(Provider):
+        name = "flaky"
+
+        def __init__(self, failures: int) -> None:
+            self.failures = failures
+
+        async def complete(self, request: LLMRequest) -> LLMResponse:
+            if self.failures:
+                self.failures -= 1
+                raise LLMError("connection refused", retryable=True)
+            return respond("", [("finish", {"verdict": "approve"})])
+
+    store, _ = make_repo()
+
+    async def step(provider: Provider, seq: int):  # type: ignore[no-untyped-def]
+        acts = Activities(runtime(tmp_path / str(seq), store, provider))
+        await acts.transcript_start(TranscriptStart(transcript_id="t/n", messages=[Message(role="user", content="go")]))
+        return await acts.llm_step(
+            LLMStepInput(
+                task_id="t",
+                node_id="n",
+                agent="reviewer",
+                transcript_id="t/n",
+                seq=1,
+                tools=[],
+                finish_schema={"type": "object"},
+                finish_description="done",
+            )
+        )
+
+    out = await step(Flaky(5), 1)
+    assert out.tool_calls[0].name == "finish" and delays == [2, 4, 8, 16, 30]
+    delays.clear()
+    try:
+        await step(Flaky(6), 2)
+    except LLMError:
+        pass
+    else:
+        raise AssertionError("six failures in a row must surface")
+    assert sum(delays) == 60

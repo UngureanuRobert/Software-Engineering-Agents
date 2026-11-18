@@ -320,3 +320,38 @@ def test_plan_validation() -> None:
     assert any("cycle" in e for e in errors)
     fallback = fallback_plan(INTAKE, None, ["app"])
     assert [s.kind for s in fallback.subtasks] == ["implement", "tests"]
+
+
+def test_criteria_copied_as_whole_lines_are_reduced_to_their_ids() -> None:
+    # found on the development runs: the planner wrote "AC1 (behaviour): ..." instead of "AC1"; every first plan was
+    # rejected for criteria "not served by any implement subtask" and the task was planned a second time
+    from engineering_agents.orchestrator.planning import normalise_criteria
+
+    intake = Intake(
+        summary="buckets",
+        task_kind="feature",
+        criteria=[{"id": f"AC{i}", "text": "t"} for i in (1, 2, 10)],  # type: ignore[misc]
+    )
+    plan, errors = validate_plan(
+        Plan(
+            subtasks=[
+                Subtask(
+                    id="S1",
+                    goal="a",
+                    files=["app/a.py"],
+                    criteria=["AC1 (behaviour): accepts buckets", "AC10: labels", "[AC2] errors"],
+                ),
+            ]
+        ),
+        intake,
+        ["app/a.py"],
+    )
+    assert not errors, errors
+    assert plan.subtasks[0].criteria == ["AC1", "AC10", "AC2"]
+    known = {"AC1", "AC10"}
+    assert normalise_criteria(["AC10 x", "AC1", "AC1: again", "something else"], known) == [
+        "AC10",
+        "AC1",
+        "something else",
+    ]
+    assert normalise_criteria(["AC1 x"], set()) == ["AC1 x"]
