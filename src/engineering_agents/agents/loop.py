@@ -16,6 +16,7 @@ Three guards against the ways local models lose a node (all seen on the developm
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
@@ -37,9 +38,10 @@ MAX_TEXT_NUDGES = 2
 EDITING_AGENTS = {"implementation", "test_engineer", "engineer"}  # their work is the tree, not the report
 WRAP_UP_STEPS = 4  # the agent is warned this many steps before its limit
 FORCE_AFTER_INVALID = 2  # rejected finish calls in a row before the answer is constrained to the schema
+MAX_FORCED_ATTEMPTS = 2  # constrained answers that may fail before the node stops spending model calls
 
 
-def step_note(step: int, max_steps: int, invalid_finishes: int, agent: str) -> tuple[str, bool]:
+def step_note(step: int, max_steps: int, invalid_finishes: int, agent: str, stalled: bool = False) -> tuple[str, bool]:
     """(orchestrator note before this step, whether the step only offers a schema-constrained ``finish``)."""
     if step == max_steps:
         return (
@@ -52,6 +54,8 @@ def step_note(step: int, max_steps: int, invalid_finishes: int, agent: str) -> t
             "Your `finish` arguments were rejected twice. Give your final result now, in the required structure.",
             True,
         )
+    if stalled:
+        return "You answered without calling a tool. Give your final result now, in the required structure.", True
     if max_steps > 2 * WRAP_UP_STEPS and step == max_steps - WRAP_UP_STEPS:
         note = f"{WRAP_UP_STEPS + 1} steps left (of {max_steps}). Wrap up and call `finish`."
         if agent in EDITING_AGENTS:
@@ -84,6 +88,8 @@ class AgentRun(BaseModel):
     scope: ScopeModel = Field(default_factory=ScopeModel)
     max_steps: int | None = None
     max_tool_calls: int = 120
+    max_llm_calls: int | None = Field(default=None, description="what is left of the task's model call budget")
+    deadline: datetime | None = Field(default=None, description="when the task's wall clock budget ends")
 
 
 class AgentOutcome(BaseModel):
@@ -135,11 +141,19 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
     usage = Usage()
     nudges = 0
     invalid_finishes = 0
+    forced_failures = 0
     known_results: dict[str, tuple[int, str, bool, int]] = {}  # call_key -> (step, content, ok, repeats)
     max_steps = run.max_steps or agent.max_steps
     schema = finish_schema(agent.output)
+    stop_reason = f"no finish after {max_steps} steps"
+    steps_used = max_steps
     for step in range(1, max_steps + 1):
-        note, force = step_note(step, max_steps, invalid_finishes, run.agent)
+        # the budgets hold inside a node too: one agent must not spend far past them before the supervisor looks again
+        over_calls = run.max_llm_calls is not None and usage.llm_calls >= run.max_llm_calls
+        if over_calls or (run.deadline is not None and ex.now() >= run.deadline):
+            stop_reason, steps_used = "the task budget is used up", step - 1
+            break
+        note, force = step_note(step, max_steps, invalid_finishes, run.agent, stalled=nudges >= MAX_TEXT_NUDGES)
         if note:
             await ex.call(
                 "transcript_append",
@@ -165,15 +179,11 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
         seq += 1
         if not out.tool_calls:
             nudges += 1
-            if nudges > MAX_TEXT_NUDGES:
-                return AgentOutcome(
-                    ok=False,
-                    tree=tree,
-                    usage=usage,
-                    error="the agent stopped calling tools",
-                    steps=step,
-                    transcript_id=transcript_id,
-                )
+            if force:
+                forced_failures += 1
+                if forced_failures >= MAX_FORCED_ATTEMPTS:
+                    stop_reason, steps_used = "the agent stopped calling tools", step
+                    break
             await ex.call(
                 "transcript_append",
                 TranscriptAppend(
@@ -185,6 +195,7 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
             )
             seq += 1
             continue
+        nudges = 0  # only answers without a tool call in a row count as stalling
         finished: dict[str, Any] | None = None
         for call in out.tool_calls:
             if call.name == "finish":
@@ -280,32 +291,39 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
             usage.policy_denials += int(result.denied)
             usage.sandbox_runs += result.sandbox_runs
             usage.sandbox_seconds += result.sandbox_seconds
-            if not result.denied and result.tree_out in ("", tree):
-                known_results[key] = (step, result.content, result.ok, 0)  # nothing changed: same call, same result
+            # nothing changed: the same call would give the same result, unless the failure was the infrastructure's
+            # or the call could not even be read
+            if not (result.denied or result.transient or call.parse_error) and result.tree_out in ("", tree):
+                known_results[key] = (step, result.content, result.ok, 0)
             if result.tree_out:
                 tree = result.tree_out
         if finished is not None:
             return AgentOutcome(
                 ok=True, output=finished, tree=tree, usage=usage, steps=step, transcript_id=transcript_id
             )
+        if force:
+            forced_failures += 1
+            if forced_failures >= MAX_FORCED_ATTEMPTS:
+                stop_reason, steps_used = f"no valid report after {forced_failures} constrained answers", step
+                break
     if run.agent in EDITING_AGENTS and tree != run.tree:
         # The edits are checkpointed: validation, not the agent's own report, decides whether they are good. Keep
         # them (found on the GPU runs: a test agent ran out of steps after doing the work, and the whole round was
         # thrown away).
-        note = f"step limit ({max_steps}) reached before the final report; the changes go to validation"
+        note = f"{stop_reason} (step limit {max_steps}); the changes go to validation without a final report"
         return AgentOutcome(
             ok=True,
             output=agent.output.model_validate({"summary": note}).model_dump(mode="json"),
             tree=tree,
             usage=usage,
-            steps=max_steps,
+            steps=steps_used,
             transcript_id=transcript_id,
         )
     return AgentOutcome(
         ok=False,
         tree=tree,
         usage=usage,
-        error=f"no finish after {max_steps} steps",
-        steps=max_steps,
+        error=stop_reason,
+        steps=steps_used,
         transcript_id=transcript_id,
     )

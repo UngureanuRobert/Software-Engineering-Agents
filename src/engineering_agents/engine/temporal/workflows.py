@@ -22,12 +22,12 @@ with workflow.unsafe.imports_passed_through():
     from engineering_agents.domain.models import TaskSpecInput, TaskState
     from engineering_agents.engine.flow import run_task
     from engineering_agents.engine.protocol import LLMStepInput, LLMStepOutput, Signals, ToolCallInput, ToolCallOutput
+    from engineering_agents.tools.policy import SANDBOX_TOOLS
 
 T = TypeVar("T", bound=BaseModel)
 
 QUEUE_AGENTS = "engineering-agents-agents"
 QUEUE_SANDBOX = "engineering-agents-sandbox"
-EXEC_TOOLS = {"run_tests", "run_lint", "run_typecheck"}
 SANDBOX_ACTIVITIES = {"run_checks"}
 
 RETRY = RetryPolicy(
@@ -76,7 +76,7 @@ class TemporalExecutor:
         return await self._activity("llm_step", inp, LLMStepOutput, self.queue_agents)
 
     async def tool_call(self, inp: ToolCallInput) -> ToolCallOutput:
-        queue = self.queue_sandbox if inp.call.name in EXEC_TOOLS else self.queue_agents
+        queue = self.queue_sandbox if inp.call.name in SANDBOX_TOOLS else self.queue_agents
         return await self._activity("tool_call", inp, ToolCallOutput, queue)
 
     async def call(self, name: str, inp: BaseModel, out: type[T]) -> T:

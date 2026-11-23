@@ -16,7 +16,7 @@ key="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 while true; do
   ssh -N \
     -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
-    -o StrictHostKeyChecking=accept-new \
+    -o StrictHostKeyChecking=accept-new -o BatchMode=yes \
     -L "${local_port}:127.0.0.1:11434" "root@${host}" -p "$port" -i "$key"
   status=$?
   echo "$(date +%H:%M:%S) tunnel closed (exit $status); reconnecting in 5 s" >&2

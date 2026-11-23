@@ -88,6 +88,7 @@ class ToolCallOutput(BaseModel):
     sandbox_runs: int = 0
     sandbox_seconds: float = 0.0
     reused: bool = False
+    transient: bool = Field(default=False, description="infrastructure or limit failure: repeating the call may help")
 
 
 class Signals(BaseModel):

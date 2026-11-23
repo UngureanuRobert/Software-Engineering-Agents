@@ -20,6 +20,10 @@
   defects (logic, scope creep, weakened tests, missing criteria, security) and 6 clean — judged by the Review and
   Security agents through the pipeline's own code path, plus a deterministic baseline.
 
+- A hidden test counts only if it passed; a skipped one does not. An outage of the model server or the sandbox is
+  not a result: the run stops, and `--resume` repeats the tasks without a result from a clean repository, with the
+  run's saved configuration, and refuses another code version or model.
+
 ## Consequences
 - Results are comparable across modes and models; scores are computed, not judged by a model.
 - The review benchmark already paid for itself: its deterministic run exposed a scanner false positive (asserts in

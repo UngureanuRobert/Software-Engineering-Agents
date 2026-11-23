@@ -16,6 +16,7 @@ from typing import Any
 
 from engineering_agents.sandbox.base import (
     REPORTS_DIR,
+    Limits,
     SandboxBackend,
     SandboxRequest,
     SandboxResult,
@@ -25,10 +26,12 @@ from engineering_agents.sandbox.base import (
 )
 
 WORKDIR = "/workspace"
+MAX_FILE_BYTES = 512 * 1024 * 1024  # a runaway command must not fill the Docker disk
 
 
 class DockerBackend(SandboxBackend):
     name = "docker"
+    limits: Limits | None = None
 
     def __init__(
         self,
@@ -37,6 +40,7 @@ class DockerBackend(SandboxBackend):
         concurrency: int = 3,
         read_only_root: bool = True,
         base_url: str | None = None,
+        limits: Limits | None = None,
     ) -> None:
         try:
             import docker
@@ -49,6 +53,7 @@ class DockerBackend(SandboxBackend):
             raise SandboxUnavailable(f"cannot reach the Docker engine: {exc}") from exc
         self.image_prefix = image_prefix
         self.read_only_root = read_only_root
+        self.limits = limits
         self._slots = asyncio.Semaphore(concurrency)
 
     def image_for(self, profile: str) -> str:
@@ -59,10 +64,12 @@ class DockerBackend(SandboxBackend):
             return await asyncio.to_thread(self._run, request)
 
     def _run(self, request: SandboxRequest) -> SandboxResult:
-        from docker.types import Mount
+        from docker.types import LogConfig, Mount, Ulimit
 
         image = self.image_for(request.profile)
         limits = request.limits
+        if self.limits is not None:  # CPU, memory and processes are the deployment's; the timeout is the command's
+            limits = self.limits.model_copy(update={"timeout_s": request.limits.timeout_s})
         env = {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0", "HOME": "/tmp", **request.env}
         kwargs: dict[str, Any] = {
             "image": image,
@@ -81,6 +88,9 @@ class DockerBackend(SandboxBackend):
             "tmpfs": {"/tmp": "rw,size=512m,mode=1777"},
             "mounts": [Mount(target=WORKDIR, source=None, type="volume")],
             "labels": {"engineering_agents.sandbox": "1", "engineering_agents.label": request.label[:60]},
+            # code that prints or writes in a loop must not fill the host: keep the last megabytes of output
+            "log_config": LogConfig(type=LogConfig.types.JSON, config={"max-size": "8m", "max-file": "1"}),
+            "ulimits": [Ulimit(name="fsize", soft=MAX_FILE_BYTES, hard=MAX_FILE_BYTES)],
             "detach": True,
         }
         try:

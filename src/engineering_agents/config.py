@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class Budgets(BaseSettings):
     """Default per-task budgets; a task may override them at creation."""
 
-    model_config = SettingsConfigDict(env_prefix="ENGINEERING_AGENTS_BUDGET_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="ENGINEERING_AGENTS_BUDGET_", env_file=".env", extra="ignore")
 
     wall_clock_s: int = 45 * 60
     agent_steps: int = 30
@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     sandbox_backend: Literal["docker", "kubernetes", "local"] = "docker"
     sandbox_image_prefix: str = "engineering-agents-sandbox"
     sandbox_cpus: float = 1.0
-    sandbox_memory_mb: int = 1536
+    sandbox_memory_mb: int = 1024
     sandbox_pids: int = 256
     sandbox_concurrency: int = 3
     sandbox_namespace: str = "engineering-agents-sandbox"

@@ -30,6 +30,7 @@ class ToolOutput(BaseModel):
     sandbox_runs: int = 0
     sandbox_seconds: float = 0.0
     duration_s: float = 0.0
+    transient: bool = False  # an infrastructure problem or a time/memory limit: the same call may give another result
 
 
 @dataclass
@@ -99,6 +100,16 @@ class PolicyDenied(Exception):
     pass
 
 
+def canonical_path(path: str) -> str:
+    """The one spelling of a repository path that policy decisions are made on: forward slashes, no ``.`` or empty
+    components. The filesystem collapses those, so a check on the raw text could be bypassed with ``tests//x.py``."""
+    raw = path.strip().replace("\\", "/")
+    parts = [part for part in raw.split("/") if part not in ("", ".")]
+    if raw.startswith("/") or ".." in parts or (parts and ":" in parts[0]):
+        raise PolicyDenied(f"{path!r} is not a path inside the repository")
+    return "/".join(parts)
+
+
 async def invoke(spec: ToolSpec, ctx: ToolContext, raw_args: dict[str, Any]) -> ToolOutput:
     """Validate, authorise and run one tool call. Never raises: errors become tool output the model can read."""
     from engineering_agents.tools.policy import authorize
@@ -119,7 +130,10 @@ async def invoke(spec: ToolSpec, ctx: ToolContext, raw_args: dict[str, Any]) -> 
         return ToolOutput(ok=False, content=f"denied by policy: {exc}", error="policy_denied", denied=True)
     except Exception as exc:  # noqa: BLE001 - tool failures are reported to the agent, not raised
         output = ToolOutput(
-            ok=False, content=f"{spec.name} failed: {type(exc).__name__}: {exc}"[:2000], error=type(exc).__name__
+            ok=False,
+            content=f"{spec.name} failed: {type(exc).__name__}: {exc}"[:2000],
+            error=type(exc).__name__,
+            transient=True,
         )
     content, truncated = bounded(output.content)
     if truncated and ctx.put_artifact is not None:

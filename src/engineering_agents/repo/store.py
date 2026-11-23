@@ -263,13 +263,20 @@ class Workspace:
         if target != root and not target.is_relative_to(root):
             raise StoreError(f"path {relative!r} escapes the workspace")
         if for_write:
-            # refuse writing through a symlink anywhere on the path
-            probe = target
-            while probe != root:
+            # refuse writing through a symlink anywhere on the path, checked on the path as written: the resolved
+            # target no longer contains the link
+            probe = self.path
+            for part in pure.parts:
+                probe = probe / part
                 if probe.is_symlink():
                     raise StoreError(f"path {relative!r} goes through a symbolic link")
-                probe = probe.parent
         return target
+
+    def changes(self) -> list[tuple[str, str]]:
+        """(git status code, path) of every difference between the directory and its checkpoint; a rename is
+        reported as a delete and an add."""
+        out = self._git().run("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", env=self.env)
+        return [(entry[:2], entry[3:]) for entry in out.split("\0") if entry]
 
     def archive(self, extra: dict[str, bytes] | None = None) -> bytes:
         from engineering_agents.sandbox.base import archive_directory

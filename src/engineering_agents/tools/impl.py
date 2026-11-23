@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -28,7 +30,8 @@ from engineering_agents.sandbox.commands import (
     ruff_check_cmd,
     ruff_format_check_cmd,
 )
-from engineering_agents.tools.base import PolicyDenied, ToolContext, ToolOutput, tool
+from engineering_agents.tools.base import PolicyDenied, ToolContext, ToolOutput, canonical_path, tool
+from engineering_agents.tools.policy import check_applied_changes
 
 SKIP_PARTS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".engineering-agents-reports"}
 TEXT_LIMIT = 400
@@ -42,7 +45,8 @@ def _sync(ctx: ToolContext) -> Path:
 def _files(root: Path) -> dict[str, str]:
     out = {}
     for path in root.rglob("*"):
-        if path.is_file() and not (set(path.relative_to(root).parts) & SKIP_PARTS):
+        # a symlink in the repository may point anywhere on the host: never follow it
+        if not path.is_symlink() and path.is_file() and not (set(path.relative_to(root).parts) & SKIP_PARTS):
             try:
                 out[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
             except UnicodeDecodeError:
@@ -117,6 +121,42 @@ class SearchArgs(BaseModel):
     max_results: int = Field(default=60, ge=1, le=300)
 
 
+# The search without ripgrep. A separate process, so that a pathological regular expression from a model can be killed
+# by the timeout instead of freezing every task of this worker. Lines keep their indentation: agents copy them.
+SEARCH_TIMEOUT_S = 20
+SEARCH_SCRIPT = r"""
+import fnmatch, json, pathlib, re, sys
+a = json.load(sys.stdin.buffer)
+try:
+    regex = re.compile(a["pattern"] if a["regex"] else re.escape(a["pattern"]), 0 if a["case_sensitive"] else re.I)
+except re.error as exc:
+    sys.exit(str(exc))
+root, skip, glob, hits = pathlib.Path(a["root"]), set(a["skip"]), a["glob"], []
+patterns = [glob, glob.replace("**/", "")] if glob else []
+for path in sorted(root.rglob("*")):
+    rel = path.relative_to(root)
+    if path.is_symlink() or not path.is_file() or set(rel.parts) & skip:
+        continue
+    name = rel.as_posix()
+    if patterns and not any(fnmatch.fnmatchcase(name, p) or fnmatch.fnmatchcase(rel.name, p) for p in patterns):
+        continue
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        continue
+    for number, line in enumerate(text.splitlines(), 1):
+        if regex.search(line):
+            hits.append(f"{name}:{number}:{line[:240]}")
+sys.stdout.buffer.write(json.dumps(hits).encode())
+"""
+
+
+def _search_hit(line: str) -> str:
+    """A ripgrep result with its path normalised; the matched code after it stays exactly as it is in the file."""
+    path, separator, rest = line.partition(":")
+    return path.removeprefix("./").removeprefix(".\\").replace("\\", "/") + separator + rest
+
+
 @tool(
     "search_code", "Search the repository for a string or regex (ripgrep); returns path:line: text.", SearchArgs, "read"
 )
@@ -145,16 +185,28 @@ async def search_code(ctx: ToolContext, args: SearchArgs) -> ToolOutput:
         proc = await asyncio.to_thread(
             subprocess.run, cmd, cwd=root, capture_output=True, text=True, timeout=60, check=False
         )
-        hits = [line.removeprefix("./").replace("\\", "/") for line in proc.stdout.splitlines()]
-    else:  # pragma: no cover - rg is installed in the worker image
-        flags = 0 if args.case_sensitive else re.IGNORECASE
-        regex = re.compile(args.pattern if args.regex else re.escape(args.pattern), flags)
-        for rel, text in sorted(_files(root).items()):
-            if args.glob and not Path(rel).match(args.glob):
-                continue
-            for n, line in enumerate(text.splitlines(), 1):
-                if regex.search(line):
-                    hits.append(f"{rel}:{n}:{line.strip()[:240]}")
+        if proc.returncode == 2 and not proc.stdout:  # 2: an error (invalid pattern or glob); with results: a file
+            # could not be read, and the matches found are still valid
+            return ToolOutput(ok=False, content=f"invalid search: {proc.stderr.strip()[:500]}", error="invalid_search")
+        hits = [_search_hit(line) for line in proc.stdout.splitlines()]
+    else:  # machines without ripgrep (the worker image has it)
+        request = {**args.model_dump(), "root": str(root), "skip": sorted(SKIP_PARTS)}
+        try:
+            search = await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, "-I", "-c", SEARCH_SCRIPT],
+                input=json.dumps(request).encode(),
+                capture_output=True,
+                timeout=SEARCH_TIMEOUT_S,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            message = f"the search took more than {SEARCH_TIMEOUT_S} s; use a simpler pattern"
+            return ToolOutput(ok=False, content=message, error="search_timeout")
+        if search.returncode != 0:
+            detail = search.stderr.decode("utf-8", "replace").strip()[-500:]
+            return ToolOutput(ok=False, content=f"invalid search: {detail}", error="invalid_search")
+        hits = json.loads(search.stdout)
     hits = sorted(hits)[: args.max_results]
     return ToolOutput(ok=True, content="\n".join(hits) or "no matches", data={"matches": len(hits)})
 
@@ -254,6 +306,10 @@ async def git_log(ctx: ToolContext, args: LogArgs) -> ToolOutput:
 # ---- write -------------------------------------------------------------------------------------------------------
 
 
+CLOSEST_MAX_LINES = 5_000
+CLOSEST_LINE_CHARS = 240
+
+
 def closest_region(text: str, old: str, *, min_ratio: float = 0.6) -> str:
     """The lines of ``text`` that look most like the start of ``old``, numbered, for a model whose ``old`` did not
     match (found on the development runs: edits failed again and again on text copied from memory)."""
@@ -261,13 +317,22 @@ def closest_region(text: str, old: str, *, min_ratio: float = 0.6) -> str:
     wanted = [line for line in old.splitlines() if line.strip()]
     if not lines or not wanted:
         return ""
-    first = wanted[0].strip()
-    scores = [difflib.SequenceMatcher(None, line.strip(), first).ratio() for line in lines]
-    best = max(range(len(lines)), key=scores.__getitem__)
-    if scores[best] < min_ratio:
+    first = wanted[0].strip()[:CLOSEST_LINE_CHARS]
+    best, best_score = -1, min_ratio
+    matcher = difflib.SequenceMatcher(autojunk=False)
+    matcher.set_seq2(first)
+    for i, line in enumerate(lines[:CLOSEST_MAX_LINES]):
+        matcher.set_seq1(line.strip()[:CLOSEST_LINE_CHARS])
+        # the two quick upper bounds skip almost every line without the expensive comparison
+        if matcher.real_quick_ratio() < best_score or matcher.quick_ratio() < best_score:
+            continue
+        score = matcher.ratio()
+        if score > best_score or (best < 0 and score >= best_score):
+            best, best_score = i, score
+    if best < 0:
         return ""
     start, end = max(0, best - 1), min(len(lines), best + len(old.splitlines()) + 1)
-    return "\n".join(f"{i + 1:>5}  {lines[i]}" for i in range(start, end))[:2_000]
+    return "\n".join(f"{i + 1:>5}  {lines[i][:CLOSEST_LINE_CHARS]}" for i in range(start, end))[:2_000]
 
 
 class ReplaceArgs(BaseModel):
@@ -289,8 +354,14 @@ async def replace_in_file(ctx: ToolContext, args: ReplaceArgs) -> ToolOutput:
     path = ctx.workspace.resolve_path(args.path, for_write=True)
     if not path.is_file():
         return ToolOutput(ok=False, content=f"{args.path} does not exist (use create_file)", error="not_found")
-    text = path.read_text(encoding="utf-8")
-    found = text.count(args.old)
+    with path.open(encoding="utf-8", newline="") as handle:  # keep the file's own line endings
+        text = handle.read()
+    old, new = args.old, args.new
+    if "\r\n" in text:  # the model sees and writes plain newlines
+        new = new.replace("\r\n", "\n").replace("\n", "\r\n")
+        if "\r\n" not in old:
+            old = old.replace("\n", "\r\n")
+    found = text.count(old)
     if found != args.count:
         hint = ""
         if found == 0:
@@ -298,7 +369,7 @@ async def replace_in_file(ctx: ToolContext, args: ReplaceArgs) -> ToolOutput:
             if stripped and stripped in text:
                 hint = " (the text exists with different leading/trailing whitespace; copy it exactly from read_file)"
             else:
-                region = closest_region(text, args.old)
+                region = await asyncio.to_thread(closest_region, text, args.old)
                 if region:
                     hint = f". The closest text in the file (line numbers are not part of it):\n{region}"
         return ToolOutput(
@@ -306,7 +377,7 @@ async def replace_in_file(ctx: ToolContext, args: ReplaceArgs) -> ToolOutput:
             content=f"`old` occurs {found} times in {args.path}, expected {args.count}{hint}",
             error="no_unique_match",
         )
-    path.write_text(text.replace(args.old, args.new), encoding="utf-8", newline="\n")
+    path.write_text(text.replace(old, new), encoding="utf-8", newline="")
     tree = _checkpoint(ctx, f"edit {args.path}")
     diff = ctx.store.diff(ctx.repo, ctx.tree, tree, [args.path], context=2)
     return ToolOutput(ok=True, content=f"edited {args.path}\n{diff[-3000:]}", changed=tree != ctx.tree, tree_out=tree)
@@ -329,6 +400,15 @@ async def apply_patch(ctx: ToolContext, args: PatchArgs) -> ToolOutput:
         git_apply(root, data.encode())
     except GitError as exc:
         return ToolOutput(ok=False, content=f"patch does not apply: {exc.stderr[:1500]}", error="patch_failed")
+    try:
+        changes = ctx.workspace.changes()
+        check_applied_changes(ctx, changes)
+        linked = [p for status, p in changes if "D" not in status and (root / p).is_symlink()]
+        if linked:
+            raise PolicyDenied(f"a patch may not create symbolic links ({', '.join(linked)})")
+    except PolicyDenied:
+        ctx.workspace.sync(ctx.tree)  # nothing of a refused patch stays in the working tree
+        raise
     tree = _checkpoint(ctx, "apply patch")
     return ToolOutput(ok=True, content="patch applied", changed=tree != ctx.tree, tree_out=tree)
 
@@ -343,18 +423,25 @@ class CreateArgs(BaseModel):
 async def create_file(ctx: ToolContext, args: CreateArgs) -> ToolOutput:
     _sync(ctx)
     path = ctx.workspace.resolve_path(args.path, for_write=True)
-    if path.exists() and not args.overwrite:
+    existed = path.exists()
+    if existed and not args.overwrite:
         return ToolOutput(ok=False, content=f"{args.path} already exists (use replace_in_file)", error="exists")
-    if path.exists() and args.overwrite and ctx.scope.tests_only is False and not ctx.scope.unrestricted:
-        if args.path not in ctx.scope.files:
+    if existed and args.overwrite and ctx.scope.tests_only is False and not ctx.scope.unrestricted:
+        if canonical_path(args.path) not in ctx.scope.files:
             raise PolicyDenied(f"overwriting {args.path} needs it in the file scope")
     path.parent.mkdir(parents=True, exist_ok=True)
     content = args.content if args.content.endswith("\n") else args.content + "\n"
     path.write_text(content, encoding="utf-8", newline="\n")
     tree = _checkpoint(ctx, f"create {args.path}")
-    return ToolOutput(
-        ok=True, content=f"created {args.path} ({content.count(chr(10))} lines)", changed=True, tree_out=tree
-    )
+    if tree == ctx.tree and not existed:
+        path.unlink(missing_ok=True)
+        return ToolOutput(
+            ok=False,
+            content=f"{args.path} matches the repository's .gitignore, so it would not be part of the change",
+            error="ignored",
+        )
+    summary = f"created {args.path} ({content.count(chr(10))} lines)"
+    return ToolOutput(ok=True, content=summary, changed=tree != ctx.tree, tree_out=tree)
 
 
 class DeleteArgs(BaseModel):
@@ -391,8 +478,8 @@ async def add_dependency(ctx: ToolContext, args: DependencyArgs) -> ToolOutput:
     if args.version not in available:
         listed = ", ".join(available) or "none"
         raise PolicyDenied(f"{name}=={args.version} is not in the internal package index (available: {listed})")
-    root = _sync(ctx)
-    req = root / "requirements.txt"
+    _sync(ctx)
+    req = ctx.workspace.resolve_path("requirements.txt", for_write=True)
     lines = req.read_text(encoding="utf-8").splitlines() if req.exists() else []
     pattern = re.compile(rf"^{re.escape(name)}\s*(==|>=|<=|~=|$)", re.IGNORECASE)
     replaced = False
@@ -403,15 +490,21 @@ async def add_dependency(ctx: ToolContext, args: DependencyArgs) -> ToolOutput:
     if not replaced:
         lines.append(f"{name}=={args.version}")
     req.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-    pyproject = root / "pyproject.toml"
+    pyproject = ctx.workspace.resolve_path("pyproject.toml", for_write=True)
     if pyproject.exists():
         text = pyproject.read_text(encoding="utf-8")
         major = args.version.split(".")[0]
         new_spec = f'"{name}>={".".join(args.version.split(".")[:2])},<{int(major) + 1}"' if major.isdigit() else None
-        updated = re.sub(rf'"{re.escape(name)}[^"]*"', new_spec, text) if new_spec else text
-        if new_spec and updated == text and "dependencies = [" in text:
-            updated = text.replace("dependencies = [", f"dependencies = [{new_spec}, ", 1)
-        pyproject.write_text(updated, encoding="utf-8", newline="\n")
+        block = re.search(r"(?ms)^dependencies\s*=\s*\[(.*?)\]", text)
+        if new_spec and block:  # only the dependency list, and only this exact package name
+            spelled = "[-_.]".join(re.escape(part) for part in re.split(r"[-_.]", name))
+            entry = re.compile(rf'"{spelled}(?![A-Za-z0-9._-])[^"]*"', re.IGNORECASE)
+            body = block.group(1)
+            updated = entry.sub(lambda _: new_spec, body)
+            if updated == body:
+                updated = f"{new_spec}, {body}"
+            text = text[: block.start(1)] + updated + text[block.end(1) :]
+        pyproject.write_text(text, encoding="utf-8", newline="\n")
     tree = _checkpoint(ctx, f"pin {name}=={args.version}")
     return ToolOutput(
         ok=True,
@@ -483,6 +576,7 @@ async def run_tests(ctx: ToolContext, args: TestsArgs) -> ToolOutput:
         sandbox_runs=1,
         sandbox_seconds=result.duration_s,
         data={"passed": report.passed, "failed": report.failed, "failing": sorted(report.failing_ids())},
+        transient=result.timed_out or result.oom_killed,
     )
 
 
@@ -496,7 +590,17 @@ async def run_lint(ctx: ToolContext, args: LintArgs) -> ToolOutput:
     fmt = await _sandbox(ctx, ruff_format_check_cmd(args.paths))
     findings = relativize(parse_ruff_json(check.stdout), check.workdir) + parse_format_check(fmt.stdout)
     text = "\n".join(f.render() for f in findings[:80]) or "no lint or format findings"
-    return ToolOutput(ok=not findings, content=text, sandbox_runs=2, sandbox_seconds=check.duration_s + fmt.duration_s)
+    limited = check.timed_out or fmt.timed_out or check.oom_killed or fmt.oom_killed
+    crashed = limited or check.exit_code != 0 or fmt.exit_code not in (0, 1)  # ruff format --check: 1 = would reformat
+    if crashed:
+        text = f"ruff did not finish: {(check.stderr + fmt.stderr)[-800:] or 'time or memory limit'}"
+    return ToolOutput(
+        ok=not findings and not crashed,
+        content=text,
+        sandbox_runs=2,
+        sandbox_seconds=check.duration_s + fmt.duration_s,
+        transient=limited,
+    )
 
 
 class FormatArgs(BaseModel):
@@ -527,7 +631,7 @@ subprocess.run([sys.executable, "-m", "ruff", "check", "--no-cache", "--output-f
 )
 async def format_files(ctx: ToolContext, args: FormatArgs) -> ToolOutput:
     _sync(ctx)
-    paths = [p.replace("\\", "/") for p in args.paths if p.endswith(".py")]
+    paths = [canonical_path(p) for p in args.paths if p.endswith(".py")]
     if not paths:
         return ToolOutput(ok=False, content="give the Python files to format (.py)", error="no_files")
     for rel in paths:
@@ -555,6 +659,7 @@ async def format_files(ctx: ToolContext, args: FormatArgs) -> ToolOutput:
         tree_out=tree,
         sandbox_runs=1,
         sandbox_seconds=result.duration_s,
+        transient=result.timed_out or result.oom_killed,
     )
 
 
@@ -589,6 +694,7 @@ async def run_python(ctx: ToolContext, args: PythonArgs) -> ToolOutput:
         content=f"{status}\n{output or '(no output)'}",
         sandbox_runs=1,
         sandbox_seconds=result.duration_s,
+        transient=result.timed_out or result.oom_killed,
     )
 
 
@@ -600,9 +706,14 @@ class NoArgs(BaseModel):
 async def run_typecheck(ctx: ToolContext, args: NoArgs) -> ToolOutput:
     result = await _sandbox(ctx, mypy_cmd())
     findings = parse_mypy(result.stdout)
+    crashed = result.timed_out or result.oom_killed or result.exit_code not in (0, 1)  # mypy: 1 = type errors found
+    text = "\n".join(f.render() for f in findings[:80]) or "no type errors"
+    if crashed:
+        text = f"mypy did not finish (exit code {result.exit_code}): {(result.stdout + result.stderr)[-800:]}"
     return ToolOutput(
-        ok=not findings,
-        content="\n".join(f.render() for f in findings[:80]) or "no type errors",
+        ok=not findings and not crashed,
+        content=text,
         sandbox_runs=1,
         sandbox_seconds=result.duration_s,
+        transient=crashed,
     )

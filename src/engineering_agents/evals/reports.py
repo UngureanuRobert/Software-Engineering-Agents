@@ -81,4 +81,5 @@ def update_readme(readme: Path, marker: str, body: str) -> None:
     pattern = re.compile(rf"(<!-- {marker}:BEGIN -->)(.*?)(<!-- {marker}:END -->)", re.DOTALL)
     if not pattern.search(text):
         raise ValueError(f"{readme} has no {marker} markers")
-    readme.write_text(pattern.sub(lambda m: f"{m.group(1)}\n\n{body}\n\n{m.group(3)}", text), encoding="utf-8")
+    updated = pattern.sub(lambda m: f"{m.group(1)}\n\n{body}\n\n{m.group(3)}", text)
+    readme.write_text(updated, encoding="utf-8", newline="\n")

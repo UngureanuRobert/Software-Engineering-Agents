@@ -14,8 +14,9 @@ through an SSH tunnel, so the model endpoint is never exposed to the internet.
 
 ### 1.2 On the pod
 ```bash
-curl -fsSL https://ollama.com/install.sh | sh
+curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=0.40.17 sh
 ```
+(the version the structured final answers were verified on, with every agent's schema)
 ```bash
 OLLAMA_HOST=127.0.0.1:11434 OLLAMA_CONTEXT_LENGTH=65536 OLLAMA_NUM_PARALLEL=6 OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 OLLAMA_KEEP_ALIVE=-1 nohup ollama serve > /root/ollama.log 2>&1 &
 ```
@@ -69,11 +70,19 @@ The whole plan runs with one command, one run after the other, and stops at once
 ```bash
 bash scripts/gpu_bench.sh <env file> all qwen3-coder-30b
 ```
-Phases: `check`, `dev` (graph on the 24 development tasks), `heldout` (graph, linear and single on the 8 held-out
-tasks), `all`. Logs in `.agents/logs/`. Keep the laptop awake and on power for the whole run: if it sleeps, the
-tunnel drops and the pod is billed while nothing runs. Measured on 2026-11-17 with one RTX A6000: a model call takes ~3 s (median)
-when the slots are not oversubscribed, a graph task ~10–20 minutes; the dev phase is about 2.5 hours, the held-out
-phase about 1.5 hours.
+Phases: `check`, `smoke` (one real task, about 10 minutes), `dev` (graph on the 24 development tasks), `heldout`
+(graph, linear and single on the 8 held-out tasks), `review` (the review benchmark with the model as judge), `all`.
+Logs in `.agents/logs/`. Keep the laptop awake and on power for the whole run: if it sleeps, the tunnel drops and the
+pod is billed while nothing runs.
+
+If the model server or the sandbox goes down, model calls retry for about a minute; after that the run stops (exit
+3), keeps the finished tasks and prints the command that continues it. `--resume <run-id>` uses the run's saved mode,
+tasks and budgets, refuses a different code version or model, and repeats only the tasks without a result, from a
+clean repository.
+
+Time: measured on 2026-11-17 with one RTX A6000, a model call takes ~3 s (median) when the slots are not
+oversubscribed and one graph task took 9 minutes alone. From that, an estimate (not a measurement): the dev phase
+about 2.5 hours, the held-out phase about 1.5 hours, the review benchmark about 15 minutes.
 
 The steps one by one:
 1. Smoke test, one task end to end:
@@ -93,9 +102,10 @@ The steps one by one:
    ```bash
    uv run engineering-agents bench run --mode graph --suite heldout --backend docker --concurrency 3 --label qwen3-coder-30b
    ```
-5. Report (Markdown table, also written into the README between the RESULTS markers):
+5. Report (a Markdown table). Name the exact run files: a wildcard also matches partial and earlier runs. Adding
+   `--readme RESULTS` replaces the whole results section of the README, including the written analysis:
    ```bash
-   uv run engineering-agents bench report evals/reports/runs/bench-*-qwen3-coder-30b.json --readme RESULTS
+   uv run engineering-agents bench report evals/reports/runs/<graph run>.json evals/reports/runs/<linear run>.json evals/reports/runs/<single run>.json
    ```
 6. Terminate the pod (a stopped pod still bills its disk).
 

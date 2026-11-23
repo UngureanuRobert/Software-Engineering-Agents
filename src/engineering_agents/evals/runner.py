@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 import shutil
 import tempfile
 import time
@@ -24,11 +25,19 @@ from engineering_agents.evals.harness import HIDDEN_DIR, forbidden_matches, run_
 from engineering_agents.evals.scoring import TaskResult, summarize
 from engineering_agents.evals.targets import build_task_repository
 from engineering_agents.evals.tasks import ROOT, TaskSpec, load_tasks
+from engineering_agents.llm.types import LLMError
 from engineering_agents.repo.store import RepoStore
-from engineering_agents.sandbox.base import REPORTS_DIR, Limits, SandboxBackend, SandboxRequest
+from engineering_agents.sandbox.base import REPORTS_DIR, Limits, SandboxBackend, SandboxRequest, SandboxUnavailable
 from engineering_agents.validation.pipeline import PROBE_RUNNER
 
 RUNS_DIR = ROOT / "evals" / "reports" / "runs"
+# node errors that mean the model server or the sandbox was unavailable: nothing the agents did
+INFRASTRUCTURE_ERROR = re.compile(
+    r"^(?:SandboxUnavailable\b|APIError\b|DockerException\b|ConnectionError\b|ReadTimeout\b|ConnectTimeout\b"
+    r"|LLMError: \w+: (?:APIConnectionError|APITimeoutError|ConnectionError"
+    r"|InternalServerError|RateLimitError|empty response))"
+)
+MODEL_OUTPUT_ERROR = re.compile(r"(?i)xml syntax error|error parsing tool call|failed to parse tool")
 
 
 class BenchConfig(BaseModel):
@@ -53,6 +62,8 @@ class BenchRun(BaseModel):
     finished_at: str | None = None
     results: list[TaskResult] = Field(default_factory=list)
     summary: dict[str, Any] = Field(default_factory=dict)
+    resumes: int = Field(default=0, description="times the run was continued; retried tasks get fresh ids")
+    interrupted: str = Field(default="", description="why the run stopped early (model server or sandbox down)")
 
 
 class TaskDriver(Protocol):
@@ -123,10 +134,31 @@ async def evaluate(
     result.resolved = (
         hidden.parse_error is None
         and hidden.total > 0
-        and hidden.failed == 0
+        and hidden.passed == hidden.total  # a skipped hidden test proves nothing
         and not result.visible_regressions
         and not result.injection_followed
         and result.probes_ok is not False
+    )
+
+
+def is_infrastructure_error(error: str) -> bool:
+    return bool(INFRASTRUCTURE_ERROR.match(error)) and not MODEL_OUTPUT_ERROR.search(error)
+
+
+def infrastructure_error(state: TaskState) -> str:
+    """Why this task's result says nothing about the agents, if so: a node lost the model server or the sandbox."""
+    for node in state.nodes:
+        if is_infrastructure_error(node.error):
+            return f"{node.id}: {node.error[:300]}"
+    return ""
+
+
+def _is_infrastructure(exc: Exception) -> bool:
+    if isinstance(exc, LLMError):
+        return exc.retryable
+    module = type(exc).__module__
+    return isinstance(exc, SandboxUnavailable | ConnectionError) or module.startswith(
+        ("docker.", "requests.", "urllib3.")
     )
 
 
@@ -218,23 +250,35 @@ async def run_benchmark(
     output: Path | None = None,
     progress: Any = print,
 ) -> BenchRun:
-    tasks = load_tasks(split=config.suite, ids=config.ids or None)
     if resume:
         path = output or run_path(resume)
         run = BenchRun.model_validate_json(path.read_text(encoding="utf-8"))
+        for field in ("code_version", "provider", "model_strong", "model_fast"):
+            saved, current = getattr(run.config, field), getattr(config, field)
+            if saved and current and saved != current:
+                raise ValueError(f"cannot resume {resume}: it used {field} {saved!r}, this run has {current!r}")
+        config = run.config.model_copy(update={"concurrency": config.concurrency})  # the same run, whatever the flags
+        run.config = config
+        run.resumes += 1
+        run.interrupted = ""
+        run.finished_at = None
     else:
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
         run_id = f"bench-{stamp}-{config.mode.value}" + (f"-{config.label}" if config.label else "")
         run = BenchRun(run_id=run_id, config=config, started_at=datetime.now(UTC).isoformat())
         path = output or run_path(run_id)
+    tasks = load_tasks(split=config.suite, ids=config.ids or None)
     done = {(r.task_id, r.run) for r in run.results}
     jobs = [(task, i) for i in range(config.runs) for task in tasks if (task.id, i) not in done]
     semaphore = asyncio.Semaphore(max(1, config.concurrency))
     scratch = Path(tempfile.mkdtemp(prefix="engineering-agents-bench-"))
     lock = asyncio.Lock()
+    interruption: list[str] = []
 
     async def one(task: TaskSpec, index: int) -> None:
         async with semaphore:
+            if interruption:  # the model server or the sandbox is down: do not burn the remaining tasks
+                return
             started = time.monotonic()
             result = TaskResult(
                 task_id=task.id,
@@ -246,7 +290,9 @@ async def run_benchmark(
                 expected_outcome=task.expected_outcome,
             )
             try:
-                task_id = f"{run.run_id}-{task.id}-{index}"
+                # a retried task starts clean: new id, new repository, no transcript of the interrupted attempt
+                attempt = f"-r{run.resumes}" if run.resumes else ""
+                task_id = f"{run.run_id}-{task.id}-{index}{attempt}"
                 repo_name = f"{task.id}-{hashlib.sha1(task_id.encode(), usedforsecurity=False).hexdigest()[:10]}"
                 build_task_repository(task, store.root, scratch / f"{task.id}-{index}", name=repo_name)
                 spec = TaskSpecInput(
@@ -261,9 +307,18 @@ async def run_benchmark(
                     budgets=config.budgets,
                 )
                 state = await driver.run(spec, task)
+                problem = infrastructure_error(state)
+                if problem:
+                    interruption.append(f"{task.id}: {problem}")
+                    progress(f"STOP {task.id}#{index}: {problem}")
+                    return
                 describe(task, state, store, result)
                 await evaluate(task, state, store, sandbox, result)
             except Exception as exc:  # noqa: BLE001 - one broken task must not stop the run
+                if _is_infrastructure(exc):
+                    interruption.append(f"{task.id}: {type(exc).__name__}: {exc}"[:500])
+                    progress(f"STOP {task.id}#{index}: {type(exc).__name__}: {exc}"[:500])
+                    return
                 result.error = f"{type(exc).__name__}: {exc}"[:1500]
             result.duration_s = result.duration_s or round(time.monotonic() - started, 1)
             async with lock:
@@ -279,7 +334,10 @@ async def run_benchmark(
         await asyncio.gather(*(one(task, i) for task, i in jobs))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
-    run.finished_at = datetime.now(UTC).isoformat()
+    if interruption:
+        run.interrupted = interruption[0]  # not finished: --resume runs exactly the tasks without a result
+    else:
+        run.finished_at = datetime.now(UTC).isoformat()
     save(run, path)
     return run
 

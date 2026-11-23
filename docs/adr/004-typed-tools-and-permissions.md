@@ -20,6 +20,9 @@ Agents read issue text and repository content written by other people. Any of it
   test files. Files created during the task may be deleted again; test files of the base commit may not be deleted
   by anyone. Protected paths (CI configuration, `.git`, `CODEOWNERS`) are refused for everyone, and a change to
   them is a blocking diff flag.
+- Paths are judged in one canonical spelling, and a patch on what git actually changed after applying it (renames,
+  copies and quoted names included); a refused patch leaves nothing behind. Symlinks are never created by a patch,
+  written through or followed by the code index.
 - Commands run in the sandbox as argv lists built by the tool, never through a shell; dependencies only come from
   the local wheelhouse, and a new or upgraded dependency needs a human approval.
 - Untrusted text is fenced and labelled as data in every prompt.

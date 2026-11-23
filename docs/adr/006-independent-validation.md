@@ -20,6 +20,10 @@ A model will happily report that its change works. Reviews by another model shar
 - Review and security agents still review — their verdict can block a delivery, never approve one on its own — and
   how well they review is measured separately (ADR-010, review benchmark).
 
+A checker that crashes is a failure, not a clean result. Collection hooks in a `conftest.py` and changes to the
+pytest configuration block delivery unless the issue asks for test changes. An approval covers a hash of the content
+that was approved: if a repair changes it, a person decides again.
+
 ## Consequences
 - "The model said so" is never a reason for an outcome; outcomes cite validation reports.
 - The review benchmark showed what the deterministic layer alone catches (weakened tests) and what it cannot

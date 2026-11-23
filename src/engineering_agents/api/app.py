@@ -373,7 +373,7 @@ def create_app(
         if await asyncio.to_thread(rm().status, task_id) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such task")
         last = request.headers.get("last-event-id", "")
-        cursor = max(after, int(last)) if last.isdigit() else after
+        cursor = max(after, int(last)) if last.isascii() and last.isdigit() else after
 
         async def produce() -> AsyncIterator[str]:
             nonlocal cursor

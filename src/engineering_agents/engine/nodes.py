@@ -6,6 +6,7 @@ engine.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from engineering_agents.agents.loop import AgentOutcome, AgentRun, run_agent
@@ -45,7 +46,10 @@ def _profile(state: TaskState) -> str:
 
 
 def _agent_run(state: TaskState, node: Node, prompt: str, scope: ScopeModel | None = None) -> AgentRun:
+    limits = state.spec.budgets
     return AgentRun(
+        max_llm_calls=max(1, limits.llm_calls - state.usage.llm_calls),
+        deadline=state.started_at + timedelta(seconds=limits.wall_clock_s) if state.started_at else None,
         task_id=state.spec.task_id,
         node_id=node.id,
         agent=node.agent,

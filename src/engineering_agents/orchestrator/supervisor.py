@@ -35,7 +35,7 @@ from engineering_agents.domain.models import (
     ValidationReport,
 )
 from engineering_agents.engine.protocol import Signals
-from engineering_agents.orchestrator.planning import fallback_plan, validate_plan
+from engineering_agents.orchestrator.planning import fallback_plan, in_dependency_order, validate_plan
 
 CODE_LIKE = {
     FailureClass.CODE,
@@ -263,7 +263,9 @@ def _advance(state: TaskState, now: datetime) -> Command:
     if phase in ("validate", "triage"):
         report = state.validation
         if report is None:
-            return _finish(state, Outcome.FAILED, "validation produced no report")
+            failed = state.last(NodeKind.VALIDATE)
+            detail = f": {failed.error}" if failed is not None and failed.error else ""
+            return _finish(state, Outcome.FAILED, f"validation produced no report{detail}")
         if mode in (Mode.SINGLE, Mode.ORACLE):
             if report.ok:
                 return _approvals_or_full(state)
@@ -293,8 +295,10 @@ def _advance(state: TaskState, now: datetime) -> Command:
         if report is not None and report.ok:
             return _go(state, "deliver", NodeKind.DELIVER)
         if mode in (Mode.SINGLE, Mode.ORACLE) or report is None:
-            detail = failures_summary(report.failures, 3) if report else "no report"
+            failed = state.last(NodeKind.FULL_VALIDATION)
+            detail = failures_summary(report.failures, 3) if report else f"no report: {failed.error if failed else ''}"
             return _finish(state, Outcome.ESCALATED, f"full validation failed:\n{detail}")
+        state.validation = report  # triage and the repair round must see the failures of this report
         return _route_failures(state, report)
     if phase == "deliver":
         node = state.last(NodeKind.DELIVER)
@@ -340,14 +344,13 @@ def _build(state: TaskState, plan: Plan) -> RunNodes:
     state.round_start_head = state.head
     state.round_nodes = []
     created: dict[str, Node] = {}
-    implement = [s for s in plan.subtasks if s.kind == "implement"]
+    implement = in_dependency_order([s for s in plan.subtasks if s.kind == "implement"])
     parallel = len(implement) > 1
     linear = state.spec.mode == Mode.LINEAR
     for sub in implement:
-        deps = [created[d].id for d in sub.depends_on if d in created]
-        lane = sub.id if parallel else "main"
-        if sub.depends_on and deps:
-            lane = created[sub.depends_on[0]].lane
+        known = [d for d in sub.depends_on if d in created]  # a dependency on the tests subtask has no build order
+        deps = [created[d].id for d in known]
+        lane = created[known[0]].lane if known else (sub.id if parallel else "main")
         created[sub.id] = _add(state, NodeKind.IMPLEMENT, depends_on=deps, subtask=sub.id, lane=lane)
     for sub in [s for s in plan.subtasks if s.kind == "tests"]:
         deps = [n.id for n in created.values()] if linear else []
@@ -457,6 +460,10 @@ def _after_review(state: TaskState) -> Command:
     review_node = state.last(NodeKind.REVIEW)
     if review is None:
         return _finish(state, Outcome.ESCALATED, f"review failed: {review_node.error if review_node else ''}")
+    security_node = state.last(NodeKind.SECURITY_REVIEW)
+    if security is None and security_node is not None and security_node.status == NodeStatus.FAILED:
+        # a security review that was needed and gave no verdict must not count as a pass
+        return _finish(state, Outcome.ESCALATED, f"security review failed: {security_node.error}")
     limits = state.spec.budgets
     verdicts = [review] + ([security] if security else [])
     if all(v.verdict == "approve" for v in verdicts):
@@ -497,9 +504,12 @@ def _after_review(state: TaskState) -> Command:
 def _approvals_or_full(state: TaskState) -> Command:
     report = state.validation
     needed = report.approvals_needed if report else []
-    known = {a.kind for a in state.approvals}
+    digests = report.approval_digests if report else {}
     for kind in needed:
-        if kind not in known:
+        digest = digests.get(kind, "")
+        latest = next((a for a in reversed(state.approvals) if a.kind == kind), None)
+        # an approval covers the content a person saw: a later repair that changes it needs a new decision
+        if latest is None or (latest.status == "approved" and latest.digest != digest):
             state.approvals.append(
                 Approval(
                     id=f"A{len(state.approvals) + 1}-{kind}",
@@ -507,6 +517,7 @@ def _approvals_or_full(state: TaskState) -> Command:
                     subject=", ".join(f for f in (report.changed_files if report else []) if _relevant(kind, f))
                     or kind,
                     details=f"The change includes a {kind.replace('_', ' ')}; a maintainer approves it first.",
+                    digest=digest,
                 )
             )
     if any(a.status == "pending" for a in state.approvals):
@@ -620,6 +631,10 @@ def apply(state: TaskState, result: NodeResult, now: datetime) -> list[Event]:
                 {"kind": report.kind, "ok": report.ok, "tree": report.tree, "failing": report.failing_tests[:20]},
             )
         )
+    elif kind == NodeKind.VALIDATE:  # no report for this tree: the previous tree's verdict must not stand in for it
+        state.validation = None
+    elif kind == NodeKind.FULL_VALIDATION:
+        state.full_validation = None
     elif kind == NodeKind.ANALYZE_FAILURE and state.validation is not None:
         verdicts = {v["fingerprint"]: v for v in out.get("verdicts", [])}
         for failure in state.validation.failures:

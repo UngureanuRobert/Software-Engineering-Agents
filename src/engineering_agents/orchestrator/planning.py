@@ -12,8 +12,29 @@ MAX_IMPLEMENT = 4
 
 
 def normalise_path(path: str) -> str:
-    path = path.strip().replace("\\", "/")
-    return path[2:] if path.startswith("./") else path
+    """The canonical spelling of a repository path (the one the tool policy compares against)."""
+    return "/".join(part for part in path.strip().replace("\\", "/").split("/") if part not in ("", "."))
+
+
+def in_dependency_order(subtasks: list[Subtask]) -> list[Subtask]:
+    """The subtasks with every dependency before its dependents (otherwise in plan order). Dependencies on subtasks
+    outside the list are ignored; a validated plan has no cycles, and any left are broken by plan order."""
+    by_id = {s.id: s for s in subtasks}
+    ordered: list[Subtask] = []
+    seen: set[str] = set()
+
+    def visit(sub: Subtask) -> None:
+        if sub.id in seen:
+            return
+        seen.add(sub.id)
+        for dep in sub.depends_on:
+            if dep in by_id:
+                visit(by_id[dep])
+        ordered.append(sub)
+
+    for sub in subtasks:
+        visit(sub)
+    return ordered
 
 
 def normalise_criteria(values: list[str], known: set[str]) -> list[str]:

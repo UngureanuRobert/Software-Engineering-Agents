@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import shutil
 import subprocess
@@ -37,7 +38,12 @@ def _settings(backend: str | None) -> Settings:
 def _code_version() -> str:
     try:
         head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True)
-        dirty = subprocess.run(["git", "status", "--porcelain", "--", "src"], cwd=ROOT, capture_output=True, text=True)
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain", "--", "src", "evals/tasks", "evals/review_cases", "targets", "sandbox"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
     except OSError:
         return ""
     return head.stdout.strip() + ("+dirty" if dirty.stdout.strip() else "")
@@ -107,8 +113,11 @@ def bench_run(
 ) -> None:
     """Run the benchmark and evaluate every delivered patch with the hidden tests."""
     from engineering_agents.engine.runtime import build_runtime
-    from engineering_agents.evals.runner import BenchConfig, LocalDriver, TaskDriver, run_benchmark
+    from engineering_agents.evals.runner import BenchConfig, BenchRun, LocalDriver, TaskDriver, run_benchmark, run_path
 
+    if resume:  # the run's own mode and engine, whatever the flags say
+        saved = BenchRun.model_validate_json((output or run_path(resume)).read_text(encoding="utf-8"))
+        mode, engine = saved.config.mode, saved.config.engine
     settings = _settings(backend)
     sandbox = _backend(settings)
     config = BenchConfig(
@@ -161,6 +170,10 @@ def bench_run(
             pg = PostgresStore(settings.database_url, max_size=1)
             pg.save_benchmark(run.model_dump(mode="json"), "finished" if run.finished_at else "interrupted")
             pg.close()
+        if run.interrupted:
+            typer.echo(f"INTERRUPTED: {run.interrupted}")
+            typer.echo(f"fix it, then: engineering-agents bench run --resume {run.run_id}")
+            raise typer.Exit(3)
 
     asyncio.run(main())
 
@@ -236,7 +249,7 @@ def task_run(
     settings = get_settings()
     runtime = build_runtime(settings)
     engine = LocalEngine(runtime)
-    task_id = f"task-{abs(hash(text)) % 10**8:08d}"
+    task_id = f"task-{hashlib.sha256(text.encode()).hexdigest()[:8]}"  # the same issue keeps its id across runs
     spec = TaskSpecInput(
         task_id=task_id,
         repo=repo,

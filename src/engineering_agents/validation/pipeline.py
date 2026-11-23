@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from engineering_agents.analysis.diffcheck import approvals_needed, check_change
+from engineering_agents.analysis.diffcheck import approval_digests, approvals_needed, check_change
 from engineering_agents.analysis.failures import classify_report, fingerprint, infrastructure_failure
 from engineering_agents.analysis.junit import TestReport, parse_junit
 from engineering_agents.analysis.pyindex import RepoIndex, is_test_file
@@ -54,6 +54,7 @@ class Checker:
         self.seconds = 0.0
         self.stages: list[StageResult] = []
         self.failures: list[Failure] = []
+        self.static_errors: list[str] = []
         self.archive = rt.store.archive(inp.repo, inp.tree)
 
     async def sandbox(
@@ -102,6 +103,13 @@ class Checker:
         ruff, mypy = await asyncio.gather(
             self.sandbox(ruff_check_cmd(), label="ruff"), self.sandbox(mypy_cmd(), label="mypy")
         )
+        # a checker that crashed or hit a limit printed nothing: that is not the same as "no findings"
+        self.static_errors = [
+            f"{name}: exit code {result.exit_code}{' (time limit)' if result.timed_out else ''}"
+            f"{' (out of memory)' if result.oom_killed else ''}\n{(result.stdout + result.stderr)[-500:]}"
+            for name, result, clean in (("ruff", ruff, (0,)), ("mypy", mypy, (0, 1)))
+            if result.timed_out or result.oom_killed or result.exit_code not in clean
+        ]
         findings = relativize(parse_ruff_json(ruff.stdout), ruff.workdir) + parse_mypy(mypy.stdout)
         return [f for f in findings if not f.file.startswith(REPORTS_DIR)]
 
@@ -137,11 +145,22 @@ async def _baseline(c: Checker) -> ChecksOut:
         failing_tests=sorted(report.failing_ids()),
         passed_tests=report.passed,
         static_findings=[static_key(f) for f in findings],
+        static_errors=[e.split(":", 1)[0] for e in c.static_errors],
         sandbox_runs=c.runs,
         sandbox_seconds=round(c.seconds, 2),
     )
     error = "" if ran else f"the test suite does not run on the base commit: {(result.stdout + result.stderr)[-800:]}"
     return ChecksOut(ran=ran, error=error, report=out)
+
+
+def fail_to_pass_ids(new_test_ids: list[str], on_base: TestReport) -> list[str]:
+    """The new tests that do not pass on the base commit. A test file that imports what the change adds cannot even be
+    collected there: pytest reports one error for the module, under an id that is none of its tests."""
+    if on_base.parse_error:
+        return list(new_test_ids)
+    failing = on_base.failing_ids()
+    uncollected = {case.file for case in on_base.failing() if case.message == "collection failure"}
+    return sorted(i for i in new_test_ids if i in failing or i.split("::")[0] in uncollected)
 
 
 def _repo_modules(files: list[str]) -> set[str]:
@@ -297,12 +316,9 @@ async def _validate(c: Checker) -> ChecksOut:
             base_archive = store.archive(inp.repo, inp.base_sha)
             extra = {p: head_files[p].encode() for p in tests_to_check}
             result, on_base = await c.tests(tuple(tests_to_check), archive=base_archive, extra=extra, label="f2p")
-            base_failing_now = on_base.failing_ids()
             head_ids = report_full.passed_ids() if report_full else set()
             new_test_ids = sorted(i for i in head_ids if i.split("::")[0] in tests_to_check)
-            fail_to_pass = sorted(i for i in new_test_ids if i in base_failing_now or on_base.parse_error)
-            if on_base.parse_error and not base_failing_now:  # the tests cannot even import on the base commit
-                fail_to_pass = new_test_ids
+            fail_to_pass = fail_to_pass_ids(new_test_ids, on_base)
             ok = bool(fail_to_pass) or not new_test_ids
             c.stage(
                 "fail-to-pass",
@@ -325,6 +341,10 @@ async def _validate(c: Checker) -> ChecksOut:
     static_warnings: list[str] = []
     if compiled.exit_code == 0:
         findings = await c.static()
+        broken_on_base = set(baseline.static_errors) if baseline else set()
+        for error in c.static_errors:
+            if error.split(":", 1)[0] not in broken_on_base:
+                c.failures.append(infrastructure_failure("static", error))
         baseline_static = [_from_key(k) for k in (baseline.static_findings if baseline else [])]
         introduced = new_findings(baseline_static, findings)
         warnings = [f for f in introduced if is_style(f)]
@@ -381,6 +401,7 @@ async def _validate(c: Checker) -> ChecksOut:
             flags_out.append("sensitive: the change touches security-relevant code")
         c.stage("diff checks", not any(f.blocking for f in flags), f"{len(flags)} flags")
     approvals = approvals_needed(changed, base_files, head_files)
+    digests = approval_digests(changed, base_files, head_files)
 
     # 7. behavioural probes (full validation of an HTTP application)
     if inp.kind == "full" and inp.probes and "app/main.py" in all_files and compiled.exit_code == 0:
@@ -426,7 +447,10 @@ async def _validate(c: Checker) -> ChecksOut:
         ok=not blocking,
         stages=c.stages,
         failures=c.failures,
-        failing_tests=sorted(report_full.failing_ids()) if report_full else [],
+        # when the targeted tests fail the full suite is not run: report what did fail
+        failing_tests=sorted(report_full.failing_ids())
+        if report_full
+        else sorted({f.nodeid for f in c.failures if f.nodeid}),
         passed_tests=report_full.passed if report_full else 0,
         new_tests=new_test_ids,
         fail_to_pass=fail_to_pass,
@@ -435,6 +459,7 @@ async def _validate(c: Checker) -> ChecksOut:
             + [f"warning (style): {w}" for w in static_warnings]
         )[:40],
         approvals_needed=approvals,
+        approval_digests=digests,
         diff_flags=flags_out,
         changed_files=changed,
         sandbox_runs=c.runs,

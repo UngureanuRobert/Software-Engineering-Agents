@@ -167,3 +167,31 @@ async def test_workspace_subdirectories_belong_to_the_sandbox_user(backend) -> N
     result = await backend.run(request)
     assert result.ok, result.stderr
     assert result.stdout.split() == ["True", "1000"]
+
+
+async def test_runaway_output_does_not_fill_the_host(backend) -> None:  # type: ignore[no-untyped-def]
+    code = "import sys\nfor _ in range(60_000):\n    sys.stdout.write('x' * 1000 + chr(10))\nprint('END')"
+    result = await _python(backend, code)
+    assert result.exit_code == 0 and result.output_truncated
+    assert "END" in result.stdout and len(result.stdout) < 250_000  # the end of the output is what is kept
+
+
+async def test_a_single_file_cannot_fill_the_disk(backend) -> None:  # type: ignore[no-untyped-def]
+    code = (
+        "f = open('/workspace/big', 'wb')\nf.seek(600 * 1024 * 1024)\n"
+        "try:\n    f.write(b'x'); f.flush()\nexcept OSError as exc:\n    print('refused', exc.errno)"
+    )
+    result = await _python(backend, code)
+    assert "refused 27" in result.stdout  # EFBIG
+
+
+async def test_configured_limits_reach_the_container() -> None:
+    from engineering_agents.sandbox.docker_backend import DockerBackend
+
+    try:
+        limited = DockerBackend(concurrency=1, limits=Limits(cpus=0.5, memory_mb=300, pids=64))
+    except SandboxUnavailable as exc:
+        pytest.skip(f"Docker sandbox not available: {exc}")
+    code = "print(open('/sys/fs/cgroup/memory.max').read().strip(), open('/sys/fs/cgroup/pids.max').read().strip())"
+    result = await _python(limited, code, limits=Limits(timeout_s=30))
+    assert result.stdout.split() == [str(300 * 1024 * 1024), "64"], result.stdout + result.stderr

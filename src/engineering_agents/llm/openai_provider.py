@@ -21,6 +21,7 @@ TOOL_TAG = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 FENCE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 TOOL_PARSE_FAILURE = re.compile(r"(?i)xml syntax error|error parsing tool call|failed to parse tool|tool call.*parse")
+SCHEMA_REJECTED = {400, 404, 415, 422, 500, 501}  # how servers answer a response_format they cannot use
 
 
 def parse_arguments(raw: Any, notes: list[str]) -> tuple[dict[str, Any], str]:
@@ -29,14 +30,17 @@ def parse_arguments(raw: Any, notes: list[str]) -> tuple[dict[str, Any], str]:
     if not isinstance(raw, str) or not raw.strip():
         return {}, ""
     text = raw.strip()
-    fenced = FENCE.search(text)
-    if fenced:
-        notes.append("arguments wrapped in a code fence")
-        text = fenced.group(1)
-    try:
+    try:  # valid JSON as it is first: a string value may itself contain a fenced code block
         value = json.loads(text)
     except json.JSONDecodeError as exc:
-        return {}, f"arguments are not valid JSON: {exc.msg} at position {exc.pos}"
+        fenced = FENCE.search(text)
+        if not fenced:
+            return {}, f"arguments are not valid JSON: {exc.msg} at position {exc.pos}"
+        notes.append("arguments wrapped in a code fence")
+        try:
+            value = json.loads(fenced.group(1))
+        except json.JSONDecodeError as inner:
+            return {}, f"arguments are not valid JSON: {inner.msg} at position {inner.pos}"
     if isinstance(value, str):  # encoded twice
         notes.append("arguments were a JSON string containing JSON")
         try:
@@ -48,18 +52,25 @@ def parse_arguments(raw: Any, notes: list[str]) -> tuple[dict[str, Any], str]:
     return value, ""
 
 
+def _is_json(text: str) -> bool:
+    try:
+        json.loads(text)
+    except json.JSONDecodeError:
+        return False
+    return True
+
+
 def calls_from_text(text: str, tool_names: set[str], notes: list[str]) -> tuple[list[ToolCall], str]:
     """Tool calls written into the message text (``<tool_call>`` tags or a bare JSON object)."""
     candidates = TOOL_TAG.findall(text)
     if candidates:
         notes.append("tool call found inside <tool_call> tags in the text")
     else:
-        fenced = FENCE.findall(text)
         stripped = text.strip()
-        if fenced:
-            candidates = fenced
-        elif stripped.startswith("{") and stripped.endswith("}"):
-            candidates = [stripped]
+        if stripped.startswith("{") and stripped.endswith("}") and _is_json(stripped):
+            candidates = [stripped]  # one whole object, even if a string inside it contains a code fence
+        else:
+            candidates = FENCE.findall(text)
     calls = []
     for candidate in candidates:
         try:
@@ -80,14 +91,20 @@ def require_all(schema: Any) -> Any:
     with defaults optional, and under constraint a weak model takes the shortest way out: on a local check a 3B model
     answered a forced plan with no subtasks at all. Required keys may still hold empty lists, "" or null where the
     type allows; the answer is validated against the real model afterwards."""
-    if isinstance(schema, list):
-        return [require_all(item) for item in schema]
     if not isinstance(schema, dict):
         return schema
-    out = {key: require_all(value) for key, value in schema.items()}
-    properties = out.get("properties")
-    if isinstance(properties, dict) and properties:
-        out["required"] = list(properties)
+    out = dict(schema)
+    for key in ("items", "additionalProperties", "not", "contains"):  # a sub-schema
+        if isinstance(out.get(key), dict):
+            out[key] = require_all(out[key])
+    for key in ("anyOf", "oneOf", "allOf", "prefixItems"):  # a list of sub-schemas
+        if isinstance(out.get(key), list):
+            out[key] = [require_all(item) for item in out[key]]
+    for key in ("properties", "$defs", "definitions"):  # names -> sub-schemas (a field may be called anything)
+        if isinstance(out.get(key), dict):
+            out[key] = {name: require_all(item) for name, item in out[key].items()}
+    if out.get("properties"):
+        out["required"] = list(out["properties"])
     return out
 
 
@@ -140,11 +157,9 @@ class OpenAICompatProvider(Provider):
         for m in messages:
             if m.role == "assistant":
                 if mode == "json":
-                    if m.tool_calls:
-                        tc = m.tool_calls[0]
-                        out.append(
-                            {"role": "assistant", "content": json.dumps({"tool": tc.name, "arguments": tc.arguments})}
-                        )
+                    if m.tool_calls:  # every call: each has a result message after this one
+                        calls = (json.dumps({"tool": tc.name, "arguments": tc.arguments}) for tc in m.tool_calls)
+                        out.append({"role": "assistant", "content": "\n".join(calls)})
                     else:
                         out.append({"role": "assistant", "content": m.content or ""})
                     continue
@@ -200,16 +215,14 @@ class OpenAICompatProvider(Provider):
         try:
             response = await self._complete(request, "json", system=system, response_format=response_format)
         except LLMError as exc:
-            if "HTTP 400" not in str(exc):
+            if exc.status not in SCHEMA_REJECTED:  # the server was reached and could not use the schema
                 raise
             response = await self._complete(request, "json", system=system)
             response.notes.append("the server rejected response_format; the schema was given in the prompt only")
         notes = response.notes
-        text = response.text
-        fenced = FENCE.search(text)
-        if fenced:
-            text = fenced.group(1)
-        arguments, error = parse_arguments(text, notes)
+        arguments, error = parse_arguments(response.text, notes)
+        if not response.text.strip():  # parse_arguments reads "" as {}, which models with all-default fields accept
+            error = "the model returned an empty answer"
         if response.tool_calls and response.tool_calls[0].name == "finish" and not response.tool_calls[0].parse_error:
             arguments, error = response.tool_calls[0].arguments, ""  # wrapped as {"tool": "finish", ...}
         response.tool_calls = [
@@ -255,10 +268,13 @@ class OpenAICompatProvider(Provider):
         try:
             response = await self.client.chat.completions.create(**kwargs)
         except (sdk.RateLimitError, sdk.APIConnectionError, sdk.APITimeoutError, sdk.InternalServerError) as exc:
-            raise LLMError(f"openai_compat: {type(exc).__name__}: {exc}", retryable=True) from exc
+            status = getattr(exc, "status_code", None)
+            raise LLMError(f"openai_compat: {type(exc).__name__}: {exc}", retryable=True, status=status) from exc
         except sdk.APIStatusError as exc:
             raise LLMError(
-                f"openai_compat: HTTP {exc.status_code}: {exc.message}", retryable=exc.status_code >= 500
+                f"openai_compat: HTTP {exc.status_code}: {exc.message}",
+                retryable=exc.status_code >= 500,
+                status=exc.status_code,
             ) from exc
         latency = time.monotonic() - started
         if not response.choices:

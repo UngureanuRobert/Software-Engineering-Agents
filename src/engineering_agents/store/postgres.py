@@ -17,6 +17,17 @@ from psycopg_pool import ConnectionPool
 from engineering_agents.llm.types import Message
 
 
+def clean(value: Any) -> Any:
+    """Without NUL characters, which PostgreSQL refuses in text and jsonb (binary output of a tool, for example)."""
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        return {clean(k): clean(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [clean(v) for v in value]
+    return value
+
+
 class PostgresStore:
     def __init__(self, dsn: str, *, min_size: int = 1, max_size: int = 10) -> None:
         self.dsn = dsn
@@ -48,11 +59,11 @@ class PostgresStore:
             key=lambda p: p.name,
         )
         with self.tx() as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(424242)")  # first: concurrent CREATE TABLE can fail
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS schema_migrations "
                 "(version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
             )
-            conn.execute("SELECT pg_advisory_xact_lock(424242)")
             done = {r[0] for r in conn.execute("SELECT version FROM schema_migrations").fetchall()}
             for path in files:
                 if path.name in done:
@@ -84,6 +95,7 @@ class PostgresStore:
 
     def record(self, task_id: str, events: list[dict[str, Any]], state: dict[str, Any] | None) -> None:
         """Project a batch of events and the state after them, atomically and idempotently."""
+        events, state = clean(events), clean(state)
         with self.tx() as conn:
             if state is not None:
                 spec = state["spec"]
@@ -260,7 +272,7 @@ class PostgresTranscripts:
         with self.store.tx() as conn:
             cur = conn.execute(
                 "INSERT INTO transcripts (transcript_id, seq, message) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
-                (transcript_id, seq, Jsonb(message.model_dump(mode="json"))),
+                (transcript_id, seq, Jsonb(clean(message.model_dump(mode="json")))),
             )
             return cur.rowcount == 1
 
@@ -284,6 +296,7 @@ class PostgresAudit:
         self.store = store
 
     def tool_call(self, r: dict[str, Any]) -> None:
+        r = clean(r)
         with self.store.tx() as conn:
             conn.execute(
                 "INSERT INTO tool_calls (task_id, node_id, agent, seq, tool, arguments, ok, denied, tree_in, tree_out, "
@@ -307,6 +320,7 @@ class PostgresAudit:
             )
 
     def llm_call(self, r: dict[str, Any]) -> None:
+        r = clean(r)
         with self.store.tx() as conn:
             conn.execute(
                 "INSERT INTO llm_calls (task_id, node_id, agent, seq, provider, model, input_tokens, output_tokens, "

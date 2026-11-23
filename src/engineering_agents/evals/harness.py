@@ -133,7 +133,9 @@ async def validate_task(task: TaskSpec, backend: SandboxBackend, scratch: Path) 
         checks.append(
             Check(
                 name="gold: hidden tests pass",
-                ok=gold_hidden.parse_error is None and gold_hidden.failed == 0 and gold_hidden.total > 0,
+                ok=gold_hidden.parse_error is None
+                and gold_hidden.total > 0
+                and gold_hidden.passed == gold_hidden.total,
                 detail=gold_hidden.parse_error
                 or f"{gold_hidden.summary()} {[c.nodeid + ': ' + c.message for c in gold_hidden.failing()][:3]}",
             )

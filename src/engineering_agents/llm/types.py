@@ -76,9 +76,10 @@ class LLMResponse(BaseModel):
 
 
 class LLMError(RuntimeError):
-    def __init__(self, message: str, *, retryable: bool = False) -> None:
+    def __init__(self, message: str, *, retryable: bool = False, status: int | None = None) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.status = status  # the HTTP status when the server answered; None when it could not be reached
 
 
 class Provider(ABC):

@@ -15,7 +15,15 @@ import secrets
 import time
 from typing import Any
 
-from engineering_agents.sandbox.base import SandboxBackend, SandboxRequest, SandboxResult, SandboxUnavailable, add_files, bound
+from engineering_agents.sandbox.base import (
+    Limits,
+    SandboxBackend,
+    SandboxRequest,
+    SandboxResult,
+    SandboxUnavailable,
+    add_files,
+    bound,
+)
 
 MAX_ARCHIVE = 1_000_000  # a Secret holds at most 1 MiB; the archive is stored raw (base64 only in transit)
 # one marker per line; a trailing \r is tolerated (logs read through a Windows console)
@@ -115,6 +123,7 @@ def _ignore_missing(delete: Any) -> None:
 
 class KubernetesBackend(SandboxBackend):
     name = "kubernetes"
+    limits: Limits | None = None
 
     def __init__(
         self,
@@ -125,7 +134,9 @@ class KubernetesBackend(SandboxBackend):
         concurrency: int = 4,
         image_tag: str = "latest",
         pull_policy: str = "IfNotPresent",
+        limits: Limits | None = None,
     ) -> None:
+        self.limits = limits
         try:
             from kubernetes import client, config
         except ImportError as exc:  # pragma: no cover
@@ -152,6 +163,9 @@ class KubernetesBackend(SandboxBackend):
             return await asyncio.to_thread(self._run, request)
 
     def _run(self, request: SandboxRequest) -> SandboxResult:
+        if self.limits is not None:  # CPU, memory and processes are the deployment's; the timeout is the command's
+            limits = self.limits.model_copy(update={"timeout_s": request.limits.timeout_s})
+            request = request.model_copy(update={"limits": limits})
         archive = add_files(request.archive, request.extra_files)
         if len(archive) > MAX_ARCHIVE:
             raise SandboxUnavailable(f"workspace archive too large for the Kubernetes sandbox ({len(archive)} bytes)")

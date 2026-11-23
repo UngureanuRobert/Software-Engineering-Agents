@@ -165,8 +165,10 @@ literals or Markdown bullets; native tool calls Ollama could not parse; edits lo
 blocking correct patches; budgets not applied; concurrent runs sharing task repositories. A full scored development
 run (24 tasks × 3 modes) was not done.
 
-**Changed since this run (2026-11-18), not yet measured on the GPU.** Taken from the development tasks' transcripts
-only (the held-out transcripts were not read): agents with no way to try code out wrote scratch test files — six on
+**Changed since this run (2026-11-18 and 2026-11-23), not yet measured on the GPU.** The changes come from the
+development tasks' transcripts and from a full code audit. The held-out tasks and their transcripts were not used
+to design them, but the first run's failure reasons and call latencies had been seen, so a second run on the same 8
+tasks is a re-test, not a fresh held-out. What the development runs showed: agents with no way to try code out wrote scratch test files — six on
 one task — could not delete them, and a broken one failed validation; agents reached their step limit without a
 valid report (a list of objects sent as text in every `finish`); agents reran the same tests on an unchanged
 checkpoint; every first plan was rejected because the planner cited criteria as whole lines instead of ids; and the
@@ -177,7 +179,15 @@ a warning before the step limit, a last step and a retry after two rejected repo
 constrained decoding (`response_format` with the JSON schema, every field required; verified on Ollama 0.40.16), no
 rerun of a tool call already made on an unchanged checkpoint, a client-side cap on calls in flight, and
 `scripts/gpu_bench.sh`, which runs the plan one run at a time. A full graph task on the laptop with a 3B local model
-and the Docker sandbox went through every node before the GPU was rented again. Next: a scored development run (graph), then a second held-out run of all three modes, both
+and the Docker sandbox went through every node before the GPU was rented again.
+
+The audit (2026-11-23) fixed more than 30 defects, each with a regression test. Those that could have changed
+scores: validation rejected correct patches when a new test imported what the change adds (the import error on the
+base commit was not counted as failing there); skipped hidden tests counted as passed; a conftest or pytest setting
+could hide tests unnoticed; search results corrupted backslashes in code and, without ripgrep, lost indentation; a
+model-server outage was scored as failed tasks (a run now stops and `--resume` finishes it); and a failed validation
+could reuse the previous tree's verdict.
+ Next: a scored development run (graph), then a second held-out run of all three modes, both
 reported next to the first.
 
 <!-- RESULTS:END -->

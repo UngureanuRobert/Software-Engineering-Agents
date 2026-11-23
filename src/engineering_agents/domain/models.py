@@ -277,6 +277,7 @@ class Approval(BaseModel):
     reason: str = ""
     requested_at: datetime | None = None
     decided_at: datetime | None = None
+    digest: str = Field(default="", description="hash of the content this approval covers")
 
 
 class Outcome(StrEnum):
@@ -307,7 +308,9 @@ class ValidationReport(BaseModel):
     new_tests: list[str] = Field(default_factory=list)
     fail_to_pass: list[str] = Field(default_factory=list)
     static_findings: list[str] = Field(default_factory=list)
+    static_errors: list[str] = Field(default_factory=list, description="static checkers that crashed on this tree")
     approvals_needed: list[str] = Field(default_factory=list)
+    approval_digests: dict[str, str] = Field(default_factory=dict, description="approval kind -> hash of its files")
     diff_flags: list[str] = Field(default_factory=list)
     changed_files: list[str] = Field(default_factory=list)
     sandbox_runs: int = 0

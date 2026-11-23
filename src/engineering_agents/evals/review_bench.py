@@ -42,7 +42,7 @@ from engineering_agents.engine.local import LocalExecutor
 from engineering_agents.engine.messages import ChangeContextIn, ChecksIn
 from engineering_agents.engine.nodes import run_node
 from engineering_agents.engine.runtime import Runtime
-from engineering_agents.evals.runner import RUNS_DIR
+from engineering_agents.evals.runner import RUNS_DIR, is_infrastructure_error
 from engineering_agents.evals.targets import materialize
 from engineering_agents.evals.tasks import TaskSpec, load_tasks
 from engineering_agents.repo.gitutil import Git, apply_patch, init_bare, remove_tree, snapshot_directory
@@ -316,6 +316,8 @@ async def judge_case(
         )
         state.nodes.append(node)
         outcome = await run_node(executor, state, node)
+        if is_infrastructure_error(outcome.error):  # an outage must not be scored as a reviewer's miss
+            raise RuntimeError(f"review benchmark stopped on {case.id}: {outcome.error}")
         result.llm_calls += outcome.usage.llm_calls
         result.input_tokens += outcome.usage.input_tokens
         result.output_tokens += outcome.usage.output_tokens

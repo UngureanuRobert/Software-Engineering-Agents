@@ -235,6 +235,7 @@ class Activities:
                 denied=result.denied,
                 sandbox_runs=result.sandbox_runs,
                 sandbox_seconds=result.sandbox_seconds,
+                transient=result.transient,
             )
         message = Message(
             role="tool",

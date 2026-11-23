@@ -37,6 +37,22 @@ def _shorten(message: Message) -> tuple[Message, int]:
     return message.model_copy(update={"content": message.content[:KEEP_CHARS] + note}), removed - len(note)
 
 
+def _shorten_calls(message: Message) -> tuple[Message, int]:
+    """An old tool call with its long arguments (a whole file, a patch) cut: the file is in the checkpoint anyway."""
+    calls, saved = [], 0
+    for call in message.tool_calls:
+        arguments = {}
+        for key, value in call.arguments.items():
+            if isinstance(value, str) and len(value) > KEEP_CHARS * 2:
+                note = f"... [{len(value) - KEEP_CHARS} characters elided]"
+                arguments[key] = value[:KEEP_CHARS] + note
+                saved += len(value) - KEEP_CHARS - len(note)
+            else:
+                arguments[key] = value
+        calls.append(call.model_copy(update={"arguments": arguments}))
+    return message.model_copy(update={"tool_calls": calls}), saved
+
+
 def fit_context(
     messages: Sequence[Message], budget_tokens: int, *, system: str = "", tools: Sequence[ToolSchema] = ()
 ) -> tuple[list[Message], int]:
@@ -50,9 +66,17 @@ def fit_context(
     for roles in (("tool",), ("assistant", "user")):
         for i in range(1, last_editable):
             message = out[i]
-            if message.role not in roles or len(message.content) <= KEEP_CHARS * 2:
+            if message.role not in roles:
                 continue
-            out[i], saved = _shorten(message)
+            saved = 0
+            if len(message.content) > KEEP_CHARS * 2:
+                message, saved = _shorten(message)
+            if message.tool_calls:
+                message, saved_in_calls = _shorten_calls(message)
+                saved += saved_in_calls
+            if saved <= 0:
+                continue
+            out[i] = message
             shortened += 1
             total -= int(saved / CHARS_PER_TOKEN)
             if total <= budget_tokens:

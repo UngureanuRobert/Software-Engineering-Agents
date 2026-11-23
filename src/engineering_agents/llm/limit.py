@@ -9,6 +9,7 @@ the first GPU runs, 12 agents on 6 slots made the median call 5 to 10 times slow
 from __future__ import annotations
 
 import asyncio
+from weakref import WeakKeyDictionary
 
 from engineering_agents.llm.types import LLMRequest, LLMResponse, Provider
 
@@ -18,13 +19,15 @@ class LimitedProvider(Provider):
         self.inner = inner
         self.limit = max(1, limit)
         self.name = inner.name
-        self._semaphores: dict[int, asyncio.Semaphore] = {}
+        # one per event loop (a semaphore belongs to the loop that first waits on it); weak, so a closed loop's entry
+        # goes away and a new loop can never inherit it
+        self._semaphores: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = WeakKeyDictionary()
 
     def model_for(self, request: LLMRequest) -> str:
         return self.inner.model_for(request)
 
     def _semaphore(self) -> asyncio.Semaphore:
-        loop = id(asyncio.get_running_loop())  # one per event loop (tests and CLI commands each run their own)
+        loop = asyncio.get_running_loop()
         if loop not in self._semaphores:
             self._semaphores[loop] = asyncio.Semaphore(self.limit)
         return self._semaphores[loop]
