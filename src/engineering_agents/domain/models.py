@@ -222,6 +222,7 @@ class NodeKind(StrEnum):
     DELIVER = "deliver"
     SINGLE_AGENT = "single_agent"
     ORACLE = "oracle"
+    SET_ASIDE_TESTS = "set_aside_tests"
 
 
 class NodeStatus(StrEnum):
@@ -248,6 +249,7 @@ AGENT_FOR_NODE: dict[NodeKind, str] = {
     NodeKind.DELIVER: "delivery",
     NodeKind.SINGLE_AGENT: "engineer",
     NodeKind.ORACLE: "oracle",
+    NodeKind.SET_ASIDE_TESTS: "ci",
 }
 
 
@@ -376,6 +378,12 @@ class TaskState(BaseModel):
     full_validation: ValidationReport | None = None
     failures: list[Failure] = Field(default_factory=list)
     failure_history: dict[str, int] = Field(default_factory=dict, description="fingerprint -> times seen")
+    test_failures: dict[str, int] = Field(
+        default_factory=dict, description="test function -> failed validations it failed in"
+    )
+    set_aside_tests: list[str] = Field(
+        default_factory=list, description="the team's own tests taken out of the change (orchestrator/supervisor.py)"
+    )
     review: ReviewVerdict | None = None
     security: ReviewVerdict | None = None
     approvals: list[Approval] = Field(default_factory=list)

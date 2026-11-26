@@ -17,6 +17,7 @@ from engineering_agents.agents.loop import Ack
 from engineering_agents.agents.specs import AGENTS
 from engineering_agents.analysis.pyindex import RepoIndex, is_test_file
 from engineering_agents.analysis.security import added_lines, dependency_changes, scan_python, scan_secrets
+from engineering_agents.analysis.testedit import has_tests, remove_tests, split_nodeid
 from engineering_agents.domain.models import Delivery, Usage
 from engineering_agents.engine.messages import (
     ChangeContextIn,
@@ -33,6 +34,7 @@ from engineering_agents.engine.messages import (
     OracleIn,
     RepoContextIn,
     RepoContextOut,
+    SetAsideIn,
     TreeOut,
 )
 from engineering_agents.engine.protocol import (
@@ -391,6 +393,38 @@ class Activities:
             )
         return TreeOut(tree=tree)
 
+    async def set_aside_tests(self, inp: SetAsideIn) -> TreeOut:
+        """Take the team's own disputed tests out of the change: the test functions are removed (a test file created
+        by the change is deleted once it has no test left). Tests of the base commit are never touched."""
+        base_files = set(self.rt.store.list_files(inp.repo, inp.base_sha))
+        by_file: dict[str, list[str]] = {}
+        for nodeid in inp.tests:
+            path, _ = split_nodeid(nodeid)
+            if path not in base_files and is_test_file(path):
+                by_file.setdefault(path, []).append(nodeid)
+        removed: list[str] = []
+        workspace = self.rt.workspaces.get(inp.task_id, inp.repo, lane="set-aside")
+        async with workspace.lock:
+            workspace.sync(inp.tree)
+            for path, nodeids in sorted(by_file.items()):
+                target = workspace.resolve_path(path)
+                if not target.is_file():
+                    continue
+                text, done = remove_tests(target.read_text(encoding="utf-8"), nodeids)
+                if not done:
+                    continue
+                removed += done
+                if has_tests(text):
+                    target.write_text(text, encoding="utf-8", newline="\n")
+                else:
+                    target.unlink()
+            if not removed:
+                return TreeOut(tree=inp.tree, detail="")
+            tree = workspace.checkpoint(
+                inp.tree, "set aside disputed tests\n\n" + "\n".join(removed), author="orchestrator"
+            )
+        return TreeOut(tree=tree, detail="\n".join(removed))
+
     async def inject_fault(self, inp: FaultIn) -> TreeOut:
         """Demo mode: mutate the first changed comparison or number in the implementation, visibly marked."""
         store = self.rt.store
@@ -442,6 +476,7 @@ class Activities:
             "merge_lanes": self.merge_lanes,
             "deliver": self.deliver,
             "oracle_apply": self.oracle_apply,
+            "set_aside_tests": self.set_aside_tests,
             "inject_fault": self.inject_fault,
             "record_events": self.record_events,
             "cleanup": self.cleanup,

@@ -30,6 +30,7 @@ AGENT_ACTIVITIES = {
     "merge_lanes",
     "deliver",
     "oracle_apply",
+    "set_aside_tests",
     "inject_fault",
     "record_events",
     "cleanup",

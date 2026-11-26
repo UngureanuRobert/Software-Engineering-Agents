@@ -35,6 +35,7 @@ from engineering_agents.engine.messages import (
     OracleIn,
     RepoContextIn,
     RepoContextOut,
+    SetAsideIn,
     TreeOut,
 )
 from engineering_agents.engine.protocol import Executor, ScopeModel
@@ -189,6 +190,22 @@ async def _run(ex: Executor, state: TaskState, node: Node) -> NodeResult:
             TreeOut,
         )
         return NodeResult(node_id=node.id, ok=True, tree_out=applied.tree, summary="reference patch applied")
+    if kind == NodeKind.SET_ASIDE_TESTS:  # the test ids are the node's instructions, one per line
+        tests = [line for line in node.instructions.splitlines() if line.strip()]
+        out = await ex.call(
+            "set_aside_tests",
+            SetAsideIn(task_id=task_id, repo=spec.repo, base_sha=state.base_sha, tree=state.head, tests=tests),
+            TreeOut,
+        )
+        removed = [line for line in out.detail.splitlines() if line]
+        return NodeResult(
+            node_id=node.id,
+            ok=bool(removed),
+            tree_out=out.tree,
+            output={"set_aside": removed},
+            summary=f"set aside: {', '.join(removed)}" if removed else "",
+            error="" if removed else "the test could not be found in the change",
+        )
 
     # ---- agent nodes ----
     context: dict[str, Any] = {}

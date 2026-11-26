@@ -175,6 +175,21 @@ function Requirements({ state }: { state: TaskState }) {
                 </ul>
               </>
             ) : null}
+            {state.set_aside_tests?.length ? (
+              <>
+                <h2>Tests set aside</h2>
+                <p className="muted small">
+                  Each kept failing after a repair while everything else passed; check whether the test or the code is wrong.
+                </p>
+                <ul>
+                  {state.set_aside_tests.map((t) => (
+                    <li key={t}>
+                      <code>{t}</code>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
           </>
         ) : (
           <p className="muted">Intake has not run yet.</p>

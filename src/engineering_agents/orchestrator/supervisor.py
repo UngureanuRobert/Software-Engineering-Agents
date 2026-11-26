@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from engineering_agents.analysis.pyindex import is_test_file
+from engineering_agents.analysis.testedit import function_of
 from engineering_agents.domain.models import (
     AGENT_FOR_NODE,
     Approval,
@@ -280,6 +281,13 @@ def _advance(state: TaskState, now: datetime) -> Command:
                 return _approvals_or_full(state)
             return _review(state)
         return _route_failures(state, report)
+    if phase == "set_aside":
+        node = state.last(NodeKind.SET_ASIDE_TESTS)
+        if node is None or node.status != NodeStatus.SUCCEEDED:
+            return _finish(
+                state, Outcome.ESCALATED, f"the disputed test could not be set aside: {node.error if node else ''}"
+            )
+        return _go(state, "validate", NodeKind.VALIDATE)
     if phase == "review":
         return _after_review(state)
     if phase == "approval":
@@ -377,6 +385,38 @@ def _repair_round(state: TaskState, *, code: str, tests: str) -> RunNodes:
     return RunNodes(nodes)
 
 
+SET_ASIDE_LIMIT = 2  # tests per task
+
+
+def _disputed_test(state: TaskState, report: ValidationReport, *, times: int) -> str | None:
+    """The one test of the team's own that keeps failing while everything else passes, if that is the whole problem.
+
+    On the development run with a 30B model, 7 of the 9 escalated tasks had code that passed every hidden test; what
+    failed validation were tests the Test Engineering agent wrote with a wrong expectation (an error message, a
+    rounding, a mock), which the repairs never fixed. Simulated on every failed validation of that run: taking out
+    a single new test that failed again after a repair round would have resolved four more tasks and delivered no
+    wrong code; at two failing tests the code was wrong as often as right, so only one is set aside. Never a test
+    file of the base commit, never more than SET_ASIDE_LIMIT per task, and validation runs again afterwards (it still
+    requires a new test that fails on the base)."""
+    if state.spec.mode not in (Mode.GRAPH, Mode.LINEAR) or len(state.set_aside_tests) >= SET_ASIDE_LIMIT:
+        return None
+    blocking = [f for f in report.failures if f.classification not in IGNORED]
+    if not blocking or any(f.stage not in ("targeted", "suite") or not f.nodeid for f in blocking):
+        return None
+    tests = {function_of(f.nodeid) for f in blocking}
+    if len(tests) != 1:
+        return None
+    test = tests.pop()
+    path = test.split("::", 1)[0]
+    if path in state.repo_files or not is_test_file(path) or state.test_failures.get(test, 0) < times:
+        return None
+    return test
+
+
+def _set_aside(state: TaskState, test: str) -> RunNodes:
+    return _go(state, "set_aside", NodeKind.SET_ASIDE_TESTS, instructions=test)
+
+
 def _last_index(state: TaskState, kind: NodeKind) -> int:
     return max((i for i, n in enumerate(state.nodes) if n.kind == kind), default=-1)
 
@@ -389,6 +429,9 @@ def _unchanged_after_failure(state: TaskState) -> Command | None:
     report = state.validation
     if report is None or report.ok or state.head != report.tree:
         return None
+    disputed = _disputed_test(state, report, times=1)  # the repair round left it failing: it changed nothing
+    if disputed:
+        return _set_aside(state, disputed)
     failures = [f for f in report.failures if f.classification not in IGNORED] or report.failures
     summary = failures_summary(failures, 3)
     if state.spec.mode == Mode.LINEAR:
@@ -420,6 +463,9 @@ def _route_failures(state: TaskState, report: ValidationReport) -> Command:
     if not failures:
         return _finish(state, Outcome.ESCALATED, "validation failed without an actionable failure")
     limits = state.spec.budgets
+    disputed = _disputed_test(state, report, times=2)  # failed again after a repair round
+    if disputed:
+        return _set_aside(state, disputed)
     if mode == Mode.LINEAR:
         if state.usage.repairs >= 1:
             return _finish(state, Outcome.ESCALATED, "linear pipeline: still failing after its repair pass")
@@ -665,6 +711,8 @@ def apply(state: TaskState, result: NodeResult, now: datetime) -> list[Event]:
         # fingerprint (line numbers are normalised) and must not look like a failure that survived three repairs
         for fp in {f.fingerprint for f in report.failures if f.classification not in IGNORED}:
             state.failure_history[fp] = state.failure_history.get(fp, 0) + 1
+        for test in {function_of(f.nodeid) for f in report.failures if f.nodeid and f.classification not in IGNORED}:
+            state.test_failures[test] = state.test_failures.get(test, 0) + 1
         if kind == NodeKind.VALIDATE:
             state.validation = report
         else:
@@ -677,6 +725,10 @@ def apply(state: TaskState, result: NodeResult, now: datetime) -> list[Event]:
         )
     elif kind == NodeKind.VALIDATE:  # no report for this tree: the previous tree's verdict must not stand in for it
         state.validation = None
+    elif kind == NodeKind.SET_ASIDE_TESTS and result.ok:
+        state.head = node.tree_out
+        state.set_aside_tests += [str(t) for t in out.get("set_aside", [])]
+        events.append(Event("tests_set_aside", {"tests": list(out.get("set_aside", []))}))
     elif kind == NodeKind.FULL_VALIDATION:
         state.full_validation = None
     elif kind == NodeKind.ANALYZE_FAILURE and state.validation is not None:

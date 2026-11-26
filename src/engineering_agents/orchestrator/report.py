@@ -24,6 +24,16 @@ def pr_body(state: TaskState) -> str:
             lines += ["### Decisions taken without asking", ""]
             lines += [f"- {a}" for a in state.intake.assumptions]
             lines.append("")
+    if state.set_aside_tests:
+        lines += [
+            "### Tests set aside",
+            "",
+            "Written by the team for this change; each kept failing after a repair while everything else passed, so",
+            "the orchestrator took it out. Check whether the test or the code is wrong:",
+            "",
+        ]
+        lines += [f"- `{t}`" for t in state.set_aside_tests]
+        lines.append("")
     if state.plan is not None:
         lines += ["### Plan", ""]
         lines += [f"- **{s.id}** ({s.kind}): {s.goal}" for s in state.plan.subtasks]

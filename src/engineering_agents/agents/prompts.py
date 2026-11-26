@@ -35,6 +35,12 @@ def criteria_block(state: TaskState) -> str:
     if state.intake.assumptions:
         lines += ["Decisions taken without asking the requester (follow them):"]
         lines += [f"- {a}" for a in state.intake.assumptions]
+    if state.set_aside_tests:
+        lines += [
+            "Tests of this change set aside by the orchestrator (each kept failing after a repair while everything "
+            "else passed; a reviewer checks whether the test or the code was wrong):"
+        ]
+        lines += [f"- {t}" for t in state.set_aside_tests]
     return "\n".join(lines)
 
 

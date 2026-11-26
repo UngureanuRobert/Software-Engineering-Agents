@@ -132,6 +132,7 @@ export interface TaskState {
   outcome: string | null;
   outcome_reason: string;
   clarification_answers: string[];
+  set_aside_tests?: string[];
   started_at: string | null;
   finished_at: string | null;
 }

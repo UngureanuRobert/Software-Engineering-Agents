@@ -232,6 +232,16 @@ not changed and replanned; a round that changes nothing is now not validated aga
 revised plan the task stops; simulated on the logs, it stops none of the resolved tasks). Every benchmark run prints
 a time and cost estimate before it starts, and `--max-hours` stops it at a cap, resumable.
 
+**Most development failures were the team's own tests (2026-11-26).** Running the hidden tests on every tree the 9
+escalated development tasks produced (on the laptop, no model): in 7 of them the code passed every hidden test, and
+validation rejected it because a test written by the Test Engineering agent had a wrong expectation that the repairs
+never fixed. Now a single test of the change's own that fails again after a repair round, while everything else
+passes, is set aside by a deterministic step (never a test of the base commit, at most two per task); validation
+runs again and still requires a new test that fails on the base, and the reviewer and the pull request list the
+test. Simulated on every failed validation of the run: four more development tasks resolved (11/24 → 15/24) and no
+wrong code delivered; replayed on the stored trees with the real pipeline, validation passes and every hidden test
+passes. Not yet measured in a live run.
+
 <!-- RESULTS:END -->
 
 ### Review benchmark

@@ -94,6 +94,14 @@ class OracleIn(BaseModel):
     patch: str
 
 
+class SetAsideIn(BaseModel):
+    task_id: str
+    repo: str
+    base_sha: str
+    tree: str
+    tests: list[str]
+
+
 class TreeOut(BaseModel):
     tree: str
     detail: str = ""

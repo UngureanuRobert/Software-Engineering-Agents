@@ -19,6 +19,11 @@ entirely a model is hard to test and drifts.
 - Failures are fingerprinted. A fingerprint that keeps coming back after repairs (seen more than twice) means no
   progress: the supervisor asks for a revised plan while the plan-revision budget lasts, then escalates. Budgets
   (steps, calls, tokens, sandbox runs, repairs, review rounds, wall clock) end runaway loops.
+- A test the team wrote for this change that is the only failure, and failed again after a repair round, is set
+  aside by a deterministic node (`set_aside_tests`: the function is removed; never a test of the base commit, at
+  most two per task), then the change is validated again, which still requires a new test failing on the base; the
+  reviewer and the pull request see the test (added 2026-11-26). Reason: in 7 of the 9 escalated development tasks
+  of the 30B run the code passed every hidden test and a wrong expectation in the team's own test blocked it.
 - A round after a failed validation that changed nothing (the merged tree is the tree that failed) is not validated
   again: after a repair round the plan is revised at once, after a revised plan the task stops (added 2026-11-26).
   On the development run with a 30B model five tasks revalidated an unchanged tree, up to three times, and went on
