@@ -92,6 +92,19 @@ async def test_invalid_finish_is_returned_to_the_model() -> None:
     assert any("invalid finish output" in text for _, text in ex.appended)
 
 
+async def test_a_clarification_without_questions_is_returned_to_the_intake() -> None:
+    asked = {"summary": "s", "needs_clarification": True, "open_questions": []}
+    question = {"question": "10% or 15%?", "kind": "missing_value", "issue_quote": "10% or 15%"}
+    ex = FakeExecutor([[("finish", asked)], [("finish", {**asked, "open_questions": [question]})]])
+    outcome = await run_agent(ex, agent_run(agent="intake"))
+    assert outcome.ok and outcome.output["open_questions"][0]["question"] == "10% or 15%?"
+    assert any("open_questions is empty" in text for _, text in ex.appended)
+    # under constrained decoding the answer is taken as it is (the orchestrator then proceeds without asking)
+    forced = FakeExecutor([[("finish", asked)], [("finish", asked)], [("finish", asked)]])
+    outcome = await run_agent(forced, agent_run(agent="intake"))
+    assert outcome.ok and forced.forced == [False, False, True] and outcome.output["needs_clarification"]
+
+
 async def test_text_only_answers_are_nudged_then_fail() -> None:
     ex = FakeExecutor(["thinking...", "still thinking", "hmm"])
     outcome = await run_agent(ex, agent_run())

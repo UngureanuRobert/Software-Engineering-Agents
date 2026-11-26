@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 # ---- task input ------------------------------------------------------------------------------------------------
 
@@ -62,6 +63,18 @@ class Criterion(BaseModel):
     testable: bool = True
 
 
+class OpenQuestion(BaseModel):
+    question: str
+    kind: Literal["missing_value", "open_behaviour", "conflict", "implementation_choice"] = Field(
+        description="missing_value: a number, name, limit or rule the issue leaves open; open_behaviour: the issue "
+        "allows two behaviours a user would see; conflict: requirements that cannot all hold; implementation_choice: "
+        "how to build it (technique, query strategy, data structure, format of an internal value, library call, "
+        "where the code goes, how to test) — the team decides those"
+    )
+    issue_quote: str = Field(default="", description="the exact words of the issue that leave this open")
+    assumption: str = Field(default="", description="what the team does if nobody answers")
+
+
 class Intake(BaseModel):
     summary: str
     task_kind: Literal[
@@ -81,9 +94,13 @@ class Intake(BaseModel):
         Literal["dependency_change", "schema_migration", "config_change", "security_sensitive", "public_api_change"]
     ] = Field(default_factory=list)
     ambiguities: list[str] = Field(default_factory=list)
-    questions: list[str] = Field(default_factory=list)
+    open_questions: list[OpenQuestion] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list, description="decisions the team takes without asking")
     needs_clarification: bool = False
     allows_test_changes: bool = Field(default=False, description="the issue asks to change existing tests")
+    # The questions put to the requester: set by the orchestrator from the open questions it accepts
+    # (orchestrator/clarify.py), so it is not part of the agent's answer schema.
+    questions: SkipJsonSchema[list[str]] = Field(default_factory=list)
 
 
 class FileCandidate(BaseModel):

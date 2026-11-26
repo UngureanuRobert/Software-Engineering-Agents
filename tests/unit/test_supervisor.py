@@ -12,6 +12,7 @@ from engineering_agents.domain.models import (
     Mode,
     NodeKind,
     NodeResult,
+    OpenQuestion,
     Outcome,
     Plan,
     StageResult,
@@ -126,19 +127,48 @@ def test_graph_happy_path() -> None:
     assert implement.lane != tests.lane  # in parallel, on separate lanes
 
 
-def test_clarification_round_trip() -> None:
+LOYALTY_ISSUE = "Returning customers get a loyalty discount of 10% or maybe 15% (Anna will confirm)."
+
+
+def unclear_state() -> TaskState:
     state = new_state()
-    unclear = INTAKE.model_copy(update={"needs_clarification": True, "questions": ["10% or 15%?"]})
+    state.spec = state.spec.model_copy(update={"issue": LOYALTY_ISSUE})
+    return state
+
+
+def test_clarification_round_trip() -> None:
+    state = unclear_state()
+    question = OpenQuestion(
+        question="10% or 15%?", kind="missing_value", issue_quote="10% or maybe 15% (Anna will confirm)"
+    )
+    unclear = INTAKE.model_copy(update={"needs_clarification": True, "open_questions": [question]})
     command = run(state, {NodeKind.BASELINE: report(True), NodeKind.INTAKE: {"intake": unclear.model_dump()}})
     assert isinstance(command, sv.AwaitClarification) and command.questions == ["10% or 15%?"]
     sv.apply_signals(state, Signals(answers=["15%"]), NOW)
     command = sv.decide(state, NOW)
     assert isinstance(command, sv.RunNodes) and command.nodes[0].kind == NodeKind.INTAKE
     # no answer -> the task stops with the questions
-    other = new_state()
+    other = unclear_state()
     run(other, {NodeKind.BASELINE: report(True), NodeKind.INTAKE: {"intake": unclear.model_dump()}})
     command = sv.decide(other, NOW)
     assert isinstance(command, sv.Finish) and command.outcome == Outcome.NEEDS_CLARIFICATION
+
+
+def test_implementation_question_does_not_stop_the_task() -> None:
+    state = unclear_state()
+    question = OpenQuestion(
+        question="Eager loading or explicit joins?",
+        kind="implementation_choice",
+        issue_quote="loyalty discount",
+        assumption="eager loading, as elsewhere in the services",
+    )
+    asked = INTAKE.model_copy(update={"needs_clarification": True, "open_questions": [question]})
+    outputs = {NodeKind.BASELINE: report(True), NodeKind.INTAKE: {"intake": asked.model_dump()}}
+    command = run(state, outputs, stop_before=NodeKind.ANALYZE)
+    assert isinstance(command, sv.RunNodes) and command.nodes[0].kind == NodeKind.ANALYZE
+    assert state.intake is not None and not state.intake.needs_clarification and state.intake.questions == []
+    assert state.intake.assumptions == ["eager loading, as elsewhere in the services"]
+    assert not state.clarification_requested
 
 
 PRELUDE = {

@@ -35,6 +35,7 @@ from engineering_agents.domain.models import (
     ValidationReport,
 )
 from engineering_agents.engine.protocol import Signals
+from engineering_agents.orchestrator.clarify import settle_clarification
 from engineering_agents.orchestrator.planning import fallback_plan, in_dependency_order, validate_plan
 
 CODE_LIKE = {
@@ -571,7 +572,10 @@ def apply(state: TaskState, result: NodeResult, now: datetime) -> list[Event]:
     elif kind == NodeKind.INTAKE:
         state.intake_attempts += 1
         if result.ok and out.get("intake"):
-            state.intake = Intake.model_validate(out["intake"])
+            requester_text = "\n".join([state.spec.title, state.spec.issue, *state.clarification_answers])
+            state.intake, not_asked = settle_clarification(Intake.model_validate(out["intake"]), requester_text)
+            if not_asked:
+                events.append(Event("clarification_not_asked", {"questions": not_asked}))
     elif kind == NodeKind.ANALYZE:
         if out.get("repo_map"):
             state.repo_map = RepoMap.model_validate(out["repo_map"])

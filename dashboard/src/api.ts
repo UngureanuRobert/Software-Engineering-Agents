@@ -117,6 +117,7 @@ export interface TaskState {
     task_kind: string;
     criteria: { id: string; text: string; kind: string }[];
     questions: string[];
+    assumptions?: string[];
     needs_clarification: boolean;
   } | null;
   plan: { summary: string; subtasks: { id: string; goal: string; files: string[]; criteria: string[] }[] } | null;

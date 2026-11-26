@@ -218,6 +218,14 @@ could hide tests unnoticed; search results corrupted backslashes in code and, wi
 model-server outage was scored as failed tasks (a run now stops and `--resume` finishes it); and a failed validation
 could reuse the previous tree's verdict.
 
+**Changed since the second run (2026-11-26), not yet measured with the 30B model.** From the development transcripts
+of the three clear tasks the intake stopped: its questions were about how to build the change (eager loading or
+joins, the encoding of an opaque cursor) or already answered by the issue. The intake now states each open question
+with a kind, the issue's words that leave it open and an assumption; the orchestrator asks the requester only for a
+missing value, an open behaviour or a conflict whose quote is found in the issue, and passes the rest to the engineers
+as assumptions, listed in the pull request. `engineering-agents bench intake` measures this on the development tasks in minutes
+(intake only).
+
 <!-- RESULTS:END -->
 
 ### Review benchmark

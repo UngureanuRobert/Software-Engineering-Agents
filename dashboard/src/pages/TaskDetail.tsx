@@ -165,6 +165,16 @@ function Requirements({ state }: { state: TaskState }) {
                 </li>
               ))}
             </ul>
+            {state.intake.assumptions?.length ? (
+              <>
+                <h2>Decisions taken without asking</h2>
+                <ul>
+                  {state.intake.assumptions.map((a) => (
+                    <li key={a}>{a}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
           </>
         ) : (
           <p className="muted">Intake has not run yet.</p>

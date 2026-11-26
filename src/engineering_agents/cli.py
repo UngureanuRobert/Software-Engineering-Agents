@@ -178,6 +178,33 @@ def bench_run(
     asyncio.run(main())
 
 
+@bench.command("intake")
+def bench_intake(
+    ids: list[str] = typer.Option(None, "--id", help="run only these development tasks"),
+    concurrency: int = typer.Option(1),
+    label: str = typer.Option("", help="suffix for the run id, e.g. the model name"),
+) -> None:
+    """Run only the intake agent on the development tasks: does it ask for a clarification exactly when needed?"""
+    from engineering_agents.engine.runtime import build_runtime
+    from engineering_agents.evals.intake_bench import run_intake_check
+
+    settings = _settings(None)
+    runtime = build_runtime(settings, with_sandbox=False)
+    run = asyncio.run(
+        run_intake_check(
+            runtime,
+            ids=ids or [],
+            concurrency=concurrency,
+            label=label,
+            model=settings.model_strong,
+            code_version=_code_version(),
+            progress=typer.echo,
+        )
+    )
+    typer.echo(json.dumps(run.summary, indent=2))
+    typer.echo(f"results: evals/reports/runs/{run.run_id}.json")
+
+
 @bench.command("report")
 def bench_report(
     files: list[Path] = typer.Argument(..., help="run result files to compare"),

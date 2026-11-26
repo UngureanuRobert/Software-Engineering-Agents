@@ -59,9 +59,16 @@ Turn the issue into precise, testable acceptance criteria for the engineers.
 - Criteria must follow from the issue (and the repository's documented conventions). Do not invent requirements.
 - Mark the task kind and risks: dependency_change, schema_migration, config_change, security_sensitive,
   public_api_change.
-- If an essential decision cannot be made from the issue and the repository (a number, a rule, a behaviour that is
-  left open or contradicts another requirement), set needs_clarification=true and ask specific questions. Do not
-  guess values that the issue leaves open. A missing detail that the code base already settles is not ambiguous.
+- A clarification stops the task until a person answers, so ask only what the requester alone can decide:
+  missing_value (a number, name, limit or rule the issue leaves open), open_behaviour (the issue allows two
+  behaviours a user would see), conflict (requirements that cannot all hold). Put each in open_questions with its
+  kind, the exact words of the issue that leave it open (issue_quote) and what you would assume otherwise; then set
+  needs_clarification=true and do not guess those answers.
+- How to build the change is the team's decision, never a question for the requester: the technique or query
+  strategy, data structures, the format of an internal or opaque value, library calls, where the code goes, how to
+  test it. Choose what the repository's conventions suggest and write it in assumptions.
+- Before asking, read the issue again: a question it already answers is not open, and neither is a detail the
+  code base settles (existing helpers, conventions, a package's documentation).
 - Set allows_test_changes=true only if the issue asks for existing tests or expected outputs to change.
 """,
     "repo_analysis": """You are the Repository Analysis agent.
@@ -135,6 +142,19 @@ or delete existing tests. To reproduce the problem or try code out, use run_pyth
 issue leaves an essential decision open, finish with needs_clarification=true and questions instead of guessing.
 """,
 }
+
+
+def output_problem(output: BaseModel) -> str:
+    """A contradiction in a final answer that its schema cannot express; the agent gets it back as a rejected
+    ``finish`` (not under constrained decoding, where the answer is taken as it is)."""
+    if isinstance(output, Intake) and output.needs_clarification and not output.open_questions:
+        # a 3B model on the laptop asked for a clarification without any question, then dropped the request
+        return (
+            "needs_clarification is true but open_questions is empty: list each question for the requester with its "
+            "kind, the exact words of the issue that leave it open and your assumption, or set needs_clarification "
+            "to false"
+        )
+    return ""
 
 
 @dataclass(frozen=True)

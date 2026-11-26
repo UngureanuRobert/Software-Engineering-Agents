@@ -114,6 +114,11 @@ The steps one by one:
    ```bash
    uv run engineering-agents bench review --backend docker --concurrency 3 --label qwen3-coder-30b
    ```
+   Intake only, on the development tasks (does it ask for a clarification exactly when the issue needs it; about
+   10 model calls per task, minutes instead of hours; it prints what was asked, what the policy did not ask and why):
+   ```bash
+   uv run engineering-agents bench intake --concurrency 6 --label qwen3-coder-30b
+   ```
 4. Held-out suite, once per configuration, after every change to prompts or policy is frozen:
    ```bash
    uv run engineering-agents bench run --mode graph --suite heldout --backend docker --concurrency 3 --label qwen3-coder-30b

@@ -32,6 +32,9 @@ def criteria_block(state: TaskState) -> str:
     lines += [f"- {c.id} ({c.kind}): {c.text}" for c in state.intake.criteria]
     if state.intake.constraints:
         lines += ["Constraints:"] + [f"- {c}" for c in state.intake.constraints]
+    if state.intake.assumptions:
+        lines += ["Decisions taken without asking the requester (follow them):"]
+        lines += [f"- {a}" for a in state.intake.assumptions]
     return "\n".join(lines)
 
 

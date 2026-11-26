@@ -21,7 +21,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
-from engineering_agents.agents.specs import AGENTS
+from engineering_agents.agents.specs import AGENTS, output_problem
 from engineering_agents.domain.models import Usage
 from engineering_agents.engine.protocol import (
     Executor,
@@ -203,7 +203,10 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
                 if not error:
                     try:
                         arguments = coerce_for(agent.output, call.arguments)
-                        finished = agent.output.model_validate(arguments).model_dump(mode="json")
+                        output = agent.output.model_validate(arguments)
+                        # under constraint the answer is taken as it is; the orchestrator's checks still apply
+                        error = "" if force else output_problem(output)
+                        finished = None if error else output.model_dump(mode="json")
                     except ValidationError as exc:
                         error = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:6])
                         error += shape_hints(agent.output, exc)

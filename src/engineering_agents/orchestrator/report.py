@@ -20,6 +20,10 @@ def pr_body(state: TaskState) -> str:
             tests = ", ".join(f"`{t}`" for t in tests_map.get(criterion.id, [])) or "—"
             lines.append(f"| {criterion.id}: {criterion.text} | {tests} |")
         lines.append("")
+        if state.intake.assumptions:
+            lines += ["### Decisions taken without asking", ""]
+            lines += [f"- {a}" for a in state.intake.assumptions]
+            lines.append("")
     if state.plan is not None:
         lines += ["### Plan", ""]
         lines += [f"- **{s.id}** ({s.kind}): {s.goal}" for s in state.plan.subtasks]
