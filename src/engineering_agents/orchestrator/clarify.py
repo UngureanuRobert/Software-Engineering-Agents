@@ -1,11 +1,14 @@
 """Which of the intake's open questions go to the requester (pure functions).
 
-A clarification stops the task until a person answers, so it is kept for what only the requester can decide: a value
-the issue leaves open, two behaviours it allows, or requirements that cannot all hold. On the development runs with a
-30B model, the intake also stopped clear issues with questions about how to build the change (eager loading or
-joins, the encoding of an opaque cursor) or questions the issue answers. Here a question goes to the requester only
-if it is of a requester's kind and quotes the words of the issue (or of an earlier answer) that leave it open; every
-other question becomes a decision the team takes, recorded in ``assumptions`` and shown in the pull request.
+A clarification stops the task until a person answers, so it is kept for decisions the issue itself shows to be open:
+it names alternatives without choosing, defers a value or rule to someone else or to information not given, or
+contradicts itself. On the development run with a 30B model the intake also stopped clear issues with questions about
+how to build the change (eager loading or joins, the encoding of an opaque cursor) or questions the issue answers; a
+first version of this policy, which asked the agent for values and behaviours the issue "leaves open", made it ask on
+16 of 23 clear development tasks, since almost every detail is unmentioned somewhere. Here a question goes to the
+requester only if it is of one of those three kinds and quotes the issue's (or an earlier answer's) words that show it
+is open; every other question becomes a decision the team takes, recorded in ``assumptions`` and shown in the pull
+request.
 """
 
 from __future__ import annotations
@@ -15,10 +18,11 @@ from difflib import SequenceMatcher
 
 from engineering_agents.domain.models import Intake, OpenQuestion
 
-REQUESTER_KINDS = frozenset({"missing_value", "open_behaviour", "conflict"})
+REQUESTER_KINDS = frozenset({"alternatives", "deferred", "contradiction"})
 MIN_QUOTE = 4
 QUOTE_MARKS = re.compile(r"[`'\"“”‘’«»]")
 ELLIPSIS = re.compile(r"\.\.\.|…")
+WORD = re.compile(r"\w+")
 EDGE = " .,;:!?-–—"
 
 
@@ -29,23 +33,29 @@ def _norm(text: str) -> str:
 
 def quoted(quote: str, source: str) -> bool:
     """The quote appears in the source, ignoring case, quote marks, spacing and an elision ("..."). A copying slip
-    (a typo, a dropped word) is tolerated: some stretch of the source starting at a word is at least 90 % similar to
-    the quote. A paraphrase is not."""
+    is tolerated: at least 85 % of the quote's words appear, in order, in one stretch of the source (a 30B model
+    quoted a sentence with one word added from the next one). A paraphrase is not; quotes of under three words must
+    be exact."""
     text = _norm(source)
     parts = [p for p in (_norm(part) for part in ELLIPSIS.split(quote)) if p]
     if not parts or sum(len(p) for p in parts) < MIN_QUOTE:
         return False
     if all(p in text for p in parts):
         return True
-    whole = " ".join(parts)
-    size = len(whole) + len(whole) // 10
-    starts = [0] + [m.end() for m in re.finditer(" ", text)]
-    return any(SequenceMatcher(None, text[s : s + size], whole, autojunk=False).ratio() >= 0.9 for s in starts)
+    words, source_words = WORD.findall(" ".join(parts)), WORD.findall(text)
+    if len(words) < 3:
+        return False
+    span = len(words) + max(2, len(words) // 5)
+    for start in range(len(source_words)):
+        blocks = SequenceMatcher(None, source_words[start : start + span], words, autojunk=False).get_matching_blocks()
+        if sum(block.size for block in blocks) >= 0.85 * len(words):
+            return True
+    return False
 
 
 def _why_not(question: OpenQuestion, source: str) -> str:
     if question.kind not in REQUESTER_KINDS:
-        return "how to build it is the team's decision"
+        return "the issue does not leave it open: the team decides"
     if not quoted(question.issue_quote, source):
         return "no words of the issue show it is open"
     return ""

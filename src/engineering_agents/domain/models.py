@@ -65,13 +65,15 @@ class Criterion(BaseModel):
 
 class OpenQuestion(BaseModel):
     question: str
-    kind: Literal["missing_value", "open_behaviour", "conflict", "implementation_choice"] = Field(
-        description="missing_value: a number, name, limit or rule the issue leaves open; open_behaviour: the issue "
-        "allows two behaviours a user would see; conflict: requirements that cannot all hold; implementation_choice: "
-        "how to build it (technique, query strategy, data structure, format of an internal value, library call, "
-        "where the code goes, how to test) — the team decides those"
+    kind: Literal["alternatives", "deferred", "contradiction", "unspecified"] = Field(
+        description="what the issue itself says: alternatives (it names options without choosing one); deferred (it "
+        "leaves a value or rule to someone else or to information not given); contradiction (two of its requirements "
+        "cannot both hold); unspecified (it does not mention it: the team decides, nobody is asked)"
     )
-    issue_quote: str = Field(default="", description="the exact words of the issue that leave this open")
+    issue_quote: str = Field(
+        default="",
+        description="the exact words of the issue that show it is open: the options, the deferral, the conflict",
+    )
     assumption: str = Field(default="", description="what the team does if nobody answers")
 
 
@@ -93,9 +95,18 @@ class Intake(BaseModel):
     risks: list[
         Literal["dependency_change", "schema_migration", "config_change", "security_sensitive", "public_api_change"]
     ] = Field(default_factory=list)
-    ambiguities: list[str] = Field(default_factory=list)
-    open_questions: list[OpenQuestion] = Field(default_factory=list)
-    assumptions: list[str] = Field(default_factory=list, description="decisions the team takes without asking")
+    # Not in the agent's answer schema: a field to list ambiguities made the intake treat every detail the issue does
+    # not mention as a question (intake check, 2026-11-26). Kept for states saved before.
+    ambiguities: SkipJsonSchema[list[str]] = Field(default_factory=list)
+    # Assumptions come before open questions: under constrained decoding the fields are written in this order.
+    assumptions: list[str] = Field(
+        default_factory=list,
+        description="details the issue does not specify, decided by the team the way the issue and the repository "
+        "suggest",
+    )
+    open_questions: list[OpenQuestion] = Field(
+        default_factory=list, description="only decisions the issue itself shows to be open; usually empty"
+    )
     needs_clarification: bool = False
     allows_test_changes: bool = Field(default=False, description="the issue asks to change existing tests")
     # The questions put to the requester: set by the orchestrator from the open questions it accepts

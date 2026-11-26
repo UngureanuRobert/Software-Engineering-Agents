@@ -1,0 +1,340 @@
+{
+  "run_id": "intake-20261126-154223-laptop-3b",
+  "model": "qwen2.5-coder:3b",
+  "code_version": "688ff72+dirty",
+  "started_at": "2026-11-26T15:42:23.088069+00:00",
+  "results": [
+    {
+      "task_id": "ledger-aging-buckets",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 10,
+      "seconds": 38.3,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-business-days-weekend-start",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [
+        "What is the expected behavior for add_business_days when starting on a weekend or holiday? (how to build it is the team's decision)"
+      ],
+      "assumptions": [
+        "The function should correctly count business days when starting on a weekend or holiday."
+      ],
+      "llm_calls": 4,
+      "seconds": 22.2,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-csv-dialect-registry",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": true,
+      "correct": false,
+      "questions": [
+        "What is the exact words of the issue that leave this open?"
+      ],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 4,
+      "seconds": 25.3,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-csv-export-quoting",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [
+        "What is the expected behavior when a description contains a comma, quote, or line break? (how to build it is the team's decision)"
+      ],
+      "assumptions": [
+        "The CSV export should handle these special characters correctly without breaking the file."
+      ],
+      "llm_calls": 4,
+      "seconds": 24.5,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-fx-float-rounding",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 10,
+      "seconds": 93.7,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-ledgerfmt-upgrade",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 9,
+      "seconds": 24.4,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-money-allocate",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 10,
+      "seconds": 48.4,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-reconcile-performance",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [
+        "The current implementation of the reconcile function is quadratic and takes minutes for a month of statements."
+      ],
+      "llm_calls": 4,
+      "seconds": 31.7,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-tax-exemption-region-case",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [
+        "What is the expected behavior for customers with region codes that are not 'de' or 'DE'? (how to build it is the team's decision)"
+      ],
+      "assumptions": [
+        "The behavior should be consistent with the current implementation."
+      ],
+      "llm_calls": 4,
+      "seconds": 31.6,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-cancel-twice",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 10,
+      "seconds": 103.2,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-coupon-max-redemptions",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 4,
+      "seconds": 24.9,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-email-case",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": false,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 12,
+      "seconds": 678.1,
+      "error": "no finish after 12 steps"
+    },
+    {
+      "task_id": "shopapi-health-details",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [
+        "clarification requested without a question"
+      ],
+      "assumptions": [],
+      "llm_calls": 12,
+      "seconds": 79.5,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-invoice-path-traversal",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 10,
+      "seconds": 48.0,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-login-rate-limit",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 8,
+      "seconds": 316.4,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-loyalty-discount",
+      "expected": "needs_clarification",
+      "model_asked": true,
+      "asked": false,
+      "correct": false,
+      "questions": [],
+      "not_asked": [
+        "clarification requested without a question"
+      ],
+      "assumptions": [],
+      "llm_calls": 4,
+      "seconds": 21.6,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-order-idor",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 3,
+      "seconds": 37.8,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-order-notes",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 4,
+      "seconds": 81.5,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-orders-csv-export",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 10,
+      "seconds": 66.5,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-orders-n-plus-one",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 10,
+      "seconds": 27.3,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-product-ratings",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 10,
+      "seconds": 29.8,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-products-cursor",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 10,
+      "seconds": 65.7,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-refactor-pricing",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 5,
+      "seconds": 18.9,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-vat-rounding",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [],
+      "llm_calls": 2,
+      "seconds": 11.1,
+      "error": ""
+    }
+  ]
+}

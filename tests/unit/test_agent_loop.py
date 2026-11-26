@@ -94,7 +94,7 @@ async def test_invalid_finish_is_returned_to_the_model() -> None:
 
 async def test_a_clarification_without_questions_is_returned_to_the_intake() -> None:
     asked = {"summary": "s", "needs_clarification": True, "open_questions": []}
-    question = {"question": "10% or 15%?", "kind": "missing_value", "issue_quote": "10% or 15%"}
+    question = {"question": "10% or 15%?", "kind": "deferred", "issue_quote": "10% or 15%"}
     ex = FakeExecutor([[("finish", asked)], [("finish", {**asked, "open_questions": [question]})]])
     outcome = await run_agent(ex, agent_run(agent="intake"))
     assert outcome.ok and outcome.output["open_questions"][0]["question"] == "10% or 15%?"

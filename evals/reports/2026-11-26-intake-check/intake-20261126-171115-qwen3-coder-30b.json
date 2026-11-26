@@ -1,0 +1,469 @@
+{
+  "run_id": "intake-20261126-171115-qwen3-coder-30b",
+  "model": "qwen3-coder:30b",
+  "code_version": "9a3b62c",
+  "started_at": "2026-11-26T17:11:15.731908+00:00",
+  "results": [
+    {
+      "task_id": "ledger-aging-buckets",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": true,
+      "correct": false,
+      "questions": [
+        "The issue does not specify what happens if a bucket value is zero or negative. Assumption: All bucket values must be strictly positive integers."
+      ],
+      "not_asked": [],
+      "assumptions": [
+        "The `aging_report` function will be updated to accept the new `buckets` parameter with default value `(30, 60, 90)`.",
+        "The bucket logic will be refactored to dynamically generate bucket names and determine bucket assignments based on the provided `buckets` sequence.",
+        "The sorting of rows by currency and bucket order will be maintained using a consistent ordering mechanism.",
+        "Backward compatibility is preserved for existing code that does not pass the `buckets` argument."
+      ],
+      "llm_calls": 7,
+      "seconds": 158.5,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-business-days-weekend-start",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": true,
+      "correct": false,
+      "questions": [
+        "What is the expected behavior for holidays that fall on weekends?"
+      ],
+      "not_asked": [],
+      "assumptions": [
+        "The function will be modified to correctly handle the case where start date is not a business day by adjusting the loop logic to avoid double-counting the first business day."
+      ],
+      "llm_calls": 5,
+      "seconds": 99.9,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-csv-dialect-registry",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [
+        "The issue does not specify whether `Dialect` should be a dataclass or a regular class. Assuming a frozen dataclass as it's more idiomatic for immutable data. (how to build it is the team's decision)"
+      ],
+      "assumptions": [
+        "The new `Dialect` type will be defined in `ledgerlib/dialects.py`.",
+        "The existing `standard` and `bank-a` dialects will be registered by default using the new registry mechanism.",
+        "The functions `read_transactions()` and `write_transactions()` will accept both string dialect names and `Dialect` instances, with backward compatibility maintained.",
+        "A frozen dataclass is used for the Dialect type."
+      ],
+      "llm_calls": 9,
+      "seconds": 239.5,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-csv-export-quoting",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [
+        "Should the implementation use Python's csv module's built-in quoting functionality (csv.QUOTE_MINIMAL) or custom escaping logic? (how to build it is the team's decision)"
+      ],
+      "assumptions": [
+        "The team will use Python's `csv` module's built-in quoting functionality to handle escaping of special characters in CSV output",
+        "The existing test structure and conventions in the repository will be maintained",
+        "The fix will not change the public API or break existing functionality for valid inputs",
+        "The implementation should use Python's csv module's built-in quoting functionality to properly escape special characters, as this is the standard approach for CSV handling."
+      ],
+      "llm_calls": 8,
+      "seconds": 207.9,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-fx-float-rounding",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [
+        "Should the test cases for the regression tests be added to the existing test file or a new one? (how to build it is the team's decision)"
+      ],
+      "assumptions": [
+        "The team will use the existing Money.rounded() method for proper rounding to currency minor units",
+        "The team will use ROUND_HALF_EVEN for the conversion rounding as specified in CONTRIBUTING.md",
+        "The team will ensure all intermediate calculations are done with Decimal precision",
+        "The team will not change the public API of convert() function",
+        "Regression tests should be added to the existing test_fx.py file"
+      ],
+      "llm_calls": 12,
+      "seconds": 118.4,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-ledgerfmt-upgrade",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": true,
+      "correct": false,
+      "questions": [
+        "Should the accounting style formatting apply to all negative amounts in the Out and Net columns, or only those with a non-zero amount?"
+      ],
+      "not_asked": [],
+      "assumptions": [
+        "The team will use the `ledgerfmt.format_amount()` function with `style='accounting'` for negative amounts in Out and Net columns.",
+        "The team will maintain backward compatibility for all other uses of `format_money()`.",
+        "The team will update both `pyproject.toml` and `requirements.txt` to reflect the new ledgerfmt version.",
+        "The team will not modify any existing tests unless explicitly requested, as the issue does not ask for test changes."
+      ],
+      "llm_calls": 9,
+      "seconds": 188.5,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-money-allocate",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [
+        "The issue does not specify what happens if the ratios list is empty. Should it raise an error or return an empty list? (no words of the issue show it is open)"
+      ],
+      "assumptions": [
+        "The method will be added to `Money` class in `ledgerlib/money.py`.",
+        "The implementation will use existing helpers like `get_currency()` and `to_decimal()`.",
+        "The method will not modify any existing code or tests.",
+        "Zero ratios are valid and result in zero amounts.",
+        "Return empty list"
+      ],
+      "llm_calls": 9,
+      "seconds": 215.0,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-reconcile-performance",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [
+        "The performance optimization should not change the algorithmic logic or results.",
+        "The existing test suite covers all behaviors and can be used to validate correctness after optimization.",
+        "The function's interface and behavior remain unchanged."
+      ],
+      "llm_calls": 6,
+      "seconds": 78.1,
+      "error": ""
+    },
+    {
+      "task_id": "ledger-tax-exemption-region-case",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [
+        "Should the fix normalize all region codes to uppercase in the Customer dataclass or only during tax calculations? (how to build it is the team's decision)"
+      ],
+      "assumptions": [
+        "The fix will normalize region codes to uppercase only when checking exemptions and looking up rates, not in the Customer dataclass itself.",
+        "The existing test suite covers the case where a customer is exempt but has a lowercase region code.",
+        "Normalize at the point of use in tax calculations to avoid changing customer data structure."
+      ],
+      "llm_calls": 8,
+      "seconds": 109.1,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-cancel-twice",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [
+        "The existing error handling mechanism in app/errors.py will be used for returning the appropriate HTTP status codes and error messages",
+        "The order status check logic already exists in the codebase (placed, paid, shipped, cancelled)",
+        "The inventory.release function is correctly implemented to increase stock when called",
+        "The cancellation flow should preserve the original cancelled_at timestamp if an order is already cancelled"
+      ],
+      "llm_calls": 11,
+      "seconds": 102.4,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-coupon-max-redemptions",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": true,
+      "correct": false,
+      "questions": [
+        "The issue does not specify what the exact value of max_redemptions was for LAUNCH50, only that it allowed one more redemption than expected."
+      ],
+      "not_asked": [],
+      "assumptions": [
+        "The team will modify the validation logic in `app/services/coupons.py` to change the condition from `coupon.redemptions > coupon.max_redemptions` to `coupon.redemptions >= coupon.max_redemptions`.",
+        "The existing error handling for `CouponRejected` is sufficient and does not need changes.",
+        "The test suite will be updated with a regression test that verifies the fix."
+      ],
+      "llm_calls": 5,
+      "seconds": 133.0,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-email-case",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [
+        "The database already has a unique constraint on the email column, so we only need to fix the application logic",
+        "The existing test case shows that emails like 'Carol@Example.com' and 'carol@example.COM ' should be considered duplicates",
+        "The normalize_email function is used for cleaning whitespace but not for case normalization"
+      ],
+      "llm_calls": 10,
+      "seconds": 125.3,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-health-details",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [
+        "The database connection is accessible through the existing app.state.db.session() context manager",
+        "The application version can be retrieved from settings.app_version as shown in the existing health endpoint",
+        "The trivial query SELECT 1 will work with all supported databases (SQLite, PostgreSQL, etc.)",
+        "No additional dependencies are needed for the database check"
+      ],
+      "llm_calls": 12,
+      "seconds": 81.5,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-invoice-path-traversal",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": true,
+      "correct": false,
+      "questions": [
+        "What is the exact expected behavior for non-matching filenames? Should they return 404 immediately or go through the order validation step first?"
+      ],
+      "not_asked": [],
+      "assumptions": [
+        "The invoice directory path is properly configured via SHOP_INVOICE_DIR environment variable",
+        "The existing order ownership check in get_order function will be reused for validating access rights",
+        "The INVOICE_NAME regex pattern is correctly implemented to match INV-xxxxxx.txt format"
+      ],
+      "llm_calls": 8,
+      "seconds": 63.4,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-login-rate-limit",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": true,
+      "correct": false,
+      "questions": [
+        "What is the exact calculation for the Retry-After header value when a rate limit is hit?"
+      ],
+      "not_asked": [],
+      "assumptions": [
+        "The rate limiter will be implemented using a dictionary or similar structure stored on app.state.",
+        "The implementation will use app.clock.now() to get current time and calculate time windows.",
+        "The existing authentication tests in tests/test_auth.py will be preserved and not broken by this change.",
+        "The Retry-After header value is the ceiling of seconds remaining in the rate limit window."
+      ],
+      "llm_calls": 11,
+      "seconds": 192.6,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-loyalty-discount",
+      "expected": "needs_clarification",
+      "model_asked": true,
+      "asked": true,
+      "correct": true,
+      "questions": [
+        "What should the discount percentage be - 10% or 15%?",
+        "What is the threshold amount for orders?",
+        "Should the loyalty discount stack with coupons?"
+      ],
+      "not_asked": [],
+      "assumptions": [
+        "The loyalty discount will be implemented in the pricing service",
+        "The discount percentage and threshold amount will be configurable through application settings",
+        "The system will identify returning customers by checking if they have placed at least one previous order",
+        "The discount logic will be applied during order placement in the orders service"
+      ],
+      "llm_calls": 7,
+      "seconds": 169.7,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-order-idor",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": true,
+      "correct": false,
+      "questions": [
+        "When a user tries to access an order that does not belong to them, what error should be returned?"
+      ],
+      "not_asked": [],
+      "assumptions": [
+        "The existing authentication and authorization mechanisms (get_current_user, require_admin) are sufficient for this fix",
+        "The error handling in the services should be consistent with existing patterns in the codebase",
+        "The fix will be applied to all relevant endpoints that access orders without proper authorization checks"
+      ],
+      "llm_calls": 10,
+      "seconds": 256.1,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-order-notes",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": true,
+      "correct": false,
+      "questions": [
+        "Where should the validation for the 'notes' field length (500 characters) be implemented?"
+      ],
+      "not_asked": [],
+      "assumptions": [
+        "The new migration revision '0003' will be placed after '0002_coupons_reviews.py'.",
+        "The 'notes' column in the database will be nullable.",
+        "The API validation for the 'notes' field will use Pydantic's Field constraints to enforce the maximum length of 500 characters.",
+        "The existing tests will need to be updated to account for the new field in responses, but no specific test changes are requested in the issue."
+      ],
+      "llm_calls": 5,
+      "seconds": 174.1,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-orders-csv-export",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [
+        "The issue does not specify a default page size or maximum page size for the CSV export. What should be the default values? (no words of the issue show it is open)",
+        "The issue does not specify how to handle orders with zero items. Should they be included in the export? (no words of the issue show it is open)"
+      ],
+      "assumptions": [
+        "The CSV export will use the same database session and authentication logic as other order endpoints.",
+        "The CSV content will be generated in memory and streamed as a response.",
+        "The existing `OrderOut` schema can be used to extract data for the CSV, with appropriate formatting.",
+        "The `items` field in the CSV is the sum of quantities of all items in an order.",
+        "Money values are converted from cents to decimal strings with two decimals (e.g., 1234 cents = \"12.34\").",
+        "We will use the same default and maximum page sizes as existing order endpoints (e.g., default_size=settings.default_page_size, max_size=settings.max_page_size).",
+        "Orders with zero items will be included in the export with `items` = 0."
+      ],
+      "llm_calls": 7,
+      "seconds": 329.7,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-orders-n-plus-one",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": true,
+      "correct": false,
+      "questions": [
+        "What is the expected maximum number of SQL queries for each endpoint?"
+      ],
+      "not_asked": [],
+      "assumptions": [
+        "The team will implement eager loading using SQLAlchemy's relationship loading features",
+        "The existing OrderOut schema can be used without modification",
+        "The pagination logic in services/orders.py is correct and only needs the data fetching optimization",
+        "No changes to the API contract or response format are required"
+      ],
+      "llm_calls": 10,
+      "seconds": 203.4,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-product-ratings",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [
+        "The team will implement the average_rating and review_count fields in the ProductOut schema.",
+        "The team will modify the product listing and single product retrieval logic to compute these stats efficiently using a constant number of SQL queries.",
+        "The rounding behavior for average_rating follows Python's standard half-up rounding."
+      ],
+      "llm_calls": 10,
+      "seconds": 118.1,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-products-cursor",
+      "expected": "resolved",
+      "model_asked": true,
+      "asked": true,
+      "correct": false,
+      "questions": [
+        "What format should the cursor take to ensure it's opaque and stable?"
+      ],
+      "not_asked": [],
+      "assumptions": [
+        "The implementation will use an opaque cursor format (likely base64 encoded) to avoid exposing internal IDs",
+        "Cursor-based pagination will only work with sort=id as specified",
+        "Page-based requests will continue to work exactly as before",
+        "The existing error handling and validation patterns in the codebase will be followed"
+      ],
+      "llm_calls": 11,
+      "seconds": 174.5,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-refactor-pricing",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [
+        "The package `app/services/pricing/` will be created with an `__init__.py` file to make it a proper Python package.",
+        "All existing imports from `app.services.pricing` will be updated to import from the new module structure, but the public API (import paths) remains unchanged."
+      ],
+      "llm_calls": 7,
+      "seconds": 126.7,
+      "error": ""
+    },
+    {
+      "task_id": "shopapi-vat-rounding",
+      "expected": "resolved",
+      "model_asked": false,
+      "asked": false,
+      "correct": true,
+      "questions": [],
+      "not_asked": [],
+      "assumptions": [
+        "The tax rate is stored in settings.tax_rate_bps as an integer basis points value (e.g., 1900 for 19%)",
+        "The existing tests that check tax_for function behavior are correct and should continue to pass with the new implementation",
+        "The rounding policy of half-up applies to the final tax amount, not per-line amounts"
+      ],
+      "llm_calls": 7,
+      "seconds": 60.1,
+      "error": ""
+    }
+  ]
+}

@@ -22,14 +22,14 @@ def answer(request: LLMRequest) -> LLMResponse:
     if "loyalty discount" in issue:  # ambiguous: the issue's own words leave the rate open
         question = {
             "question": "10% or 15%?",
-            "kind": "missing_value",
+            "kind": "deferred",
             "issue_quote": "10% or maybe 15% (Anna will confirm)",
             "assumption": "",
         }
     else:  # clear: a question about how to build it
         question = {
             "question": "Eager loading or explicit joins?",
-            "kind": "implementation_choice",
+            "kind": "unspecified",
             "issue_quote": "",
             "assumption": "eager loading",
         }
@@ -51,7 +51,9 @@ async def test_intake_check_scores_asking_against_the_tasks(tmp_path: Path) -> N
     assert not n_plus_one.asked and n_plus_one.correct and n_plus_one.assumptions == ["eager loading"]
     assert n_plus_one.model_asked and loyalty.model_asked  # the agent asked; the policy kept only one
     assert run.summary["model_asked_on_clear"] == "1/1"
-    assert n_plus_one.not_asked == ["Eager loading or explicit joins? (how to build it is the team's decision)"]
+    assert n_plus_one.not_asked == [
+        "Eager loading or explicit joins? (the issue does not leave it open: the team decides)"
+    ]
     assert run.summary["asked_on_ambiguous"] == "1/1" and run.summary["asked_on_clear"] == "0/1"
     saved = IntakeRun.model_validate_json((tmp_path / "intake.json").read_text(encoding="utf-8"))
     assert [r.task_id for r in saved.results] == ["shopapi-loyalty-discount", "shopapi-orders-n-plus-one"]

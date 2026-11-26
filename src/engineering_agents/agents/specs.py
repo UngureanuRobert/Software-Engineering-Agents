@@ -59,16 +59,15 @@ Turn the issue into precise, testable acceptance criteria for the engineers.
 - Criteria must follow from the issue (and the repository's documented conventions). Do not invent requirements.
 - Mark the task kind and risks: dependency_change, schema_migration, config_change, security_sensitive,
   public_api_change.
-- A clarification stops the task until a person answers, so ask only what the requester alone can decide:
-  missing_value (a number, name, limit or rule the issue leaves open), open_behaviour (the issue allows two
-  behaviours a user would see), conflict (requirements that cannot all hold). Put each in open_questions with its
-  kind, the exact words of the issue that leave it open (issue_quote) and what you would assume otherwise; then set
-  needs_clarification=true and do not guess those answers.
-- How to build the change is the team's decision, never a question for the requester: the technique or query
-  strategy, data structures, the format of an internal or opaque value, library calls, where the code goes, how to
-  test it. Choose what the repository's conventions suggest and write it in assumptions.
-- Before asking, read the issue again: a question it already answers is not open, and neither is a detail the
-  code base settles (existing helpers, conventions, a package's documentation).
+- Most issues need no clarification: a clarification stops the task until a person answers. A detail the issue does
+  not mention is not an open question: decide it the way the issue and the repository suggest (the existing
+  conventions, error handling and helpers) and write it in assumptions. How to build the change (technique, query
+  strategy, data structures, where the code goes, how to test it) is always the team's decision.
+- Ask the requester only when the issue itself shows that a decision is open: it names alternatives without choosing
+  one, leaves a value or rule to someone else or to information you do not have, or states requirements that cannot
+  all hold. Put each such question in open_questions with its kind and the exact words of the issue that show it is
+  open (issue_quote), set needs_clarification=true, and do not guess those answers.
+- Before asking, read the issue again: a question it already answers is not open.
 - Set allows_test_changes=true only if the issue asks for existing tests or expected outputs to change.
 """,
     "repo_analysis": """You are the Repository Analysis agent.

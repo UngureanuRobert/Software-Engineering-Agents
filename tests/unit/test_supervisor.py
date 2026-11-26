@@ -138,9 +138,7 @@ def unclear_state() -> TaskState:
 
 def test_clarification_round_trip() -> None:
     state = unclear_state()
-    question = OpenQuestion(
-        question="10% or 15%?", kind="missing_value", issue_quote="10% or maybe 15% (Anna will confirm)"
-    )
+    question = OpenQuestion(question="10% or 15%?", kind="deferred", issue_quote="10% or maybe 15% (Anna will confirm)")
     unclear = INTAKE.model_copy(update={"needs_clarification": True, "open_questions": [question]})
     command = run(state, {NodeKind.BASELINE: report(True), NodeKind.INTAKE: {"intake": unclear.model_dump()}})
     assert isinstance(command, sv.AwaitClarification) and command.questions == ["10% or 15%?"]
@@ -158,7 +156,7 @@ def test_implementation_question_does_not_stop_the_task() -> None:
     state = unclear_state()
     question = OpenQuestion(
         question="Eager loading or explicit joins?",
-        kind="implementation_choice",
+        kind="unspecified",
         issue_quote="loyalty discount",
         assumption="eager loading, as elsewhere in the services",
     )

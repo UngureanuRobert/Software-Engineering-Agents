@@ -27,13 +27,16 @@ entirely a model is hard to test and drifts.
 - `linear` (fixed pipeline with one generic repair) and `single` (one agent with every tool) are kept as baselines
   on the same benchmark; `oracle` and `noop` validate the harness.
 - A clarification stops the task until a person answers, so the policy decides which of the Intake agent's open
-  questions reach the requester (`engineering_agents.orchestrator.clarify`, added 2026-11-26): only a missing value, two
-  behaviours the issue allows, or a conflict, and only with the issue's own words that leave it open
-  (`issue_quote`, matched against the issue and earlier answers). Questions about how to build the change become
-  assumptions, which the engineers get with the criteria and the pull request lists. Reason: on the development run
-  with a 30B model, 3 of 23 clear issues were stopped with questions such as "eager loading or explicit joins?" or
-  "a base64 cursor or an opaque token?", and one with a question the issue answered. `engineering-agents bench intake` runs only
-  the intake on the development tasks to measure this in minutes.
+  questions reach the requester (`engineering_agents.orchestrator.clarify`, added 2026-11-26): only decisions the issue itself
+  shows to be open (alternatives without a choice, a value or rule deferred to someone else or to information not
+  given, a contradiction), and only with the issue's own words that show it (`issue_quote`, matched against the
+  issue and earlier answers). What the issue does not mention, and how to build the change, become assumptions,
+  which the engineers get with the criteria and the pull request lists. Reason: on the development run with a 30B
+  model, 3 of 23 clear issues were stopped with questions such as "eager loading or explicit joins?" or "a base64
+  cursor or an opaque token?", and one with a question the issue answered. `engineering-agents bench intake` runs only the intake
+  on the development tasks to measure this in minutes: a first version that asked the agent what the issue "leaves
+  open" made it ask on 16 of 23 clear tasks; the final one asked on none, twice, and still asked on the ambiguous
+  task.
 
 ## Consequences
 - Branching is unit-tested without a model (`tests/unit/test_supervisor.py`) and end to end with a scripted model

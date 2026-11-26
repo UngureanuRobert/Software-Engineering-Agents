@@ -218,16 +218,19 @@ could hide tests unnoticed; search results corrupted backslashes in code and, wi
 model-server outage was scored as failed tasks (a run now stops and `--resume` finishes it); and a failed validation
 could reuse the previous tree's verdict.
 
-**Changed since the second run (2026-11-26), not yet measured with the 30B model.** From the development transcripts
-of the three clear tasks the intake stopped: its questions were about how to build the change (eager loading or
-joins, the encoding of an opaque cursor) or already answered by the issue. The intake now states each open question
-with a kind, the issue's words that leave it open and an assumption; the orchestrator asks the requester only for a
-missing value, an open behaviour or a conflict whose quote is found in the issue, and passes the rest to the engineers
-as assumptions, listed in the pull request. `engineering-agents bench intake` measures this on the development tasks in minutes
-(intake only). From the same run's event logs: 63 % of its task time went to the tasks that failed, and five of them
-revalidated code their last round had not changed and replanned; a round that changes nothing is now not validated
-again (the plan is revised, and after a revised plan the task stops). Every benchmark run prints a time and cost
-estimate before it starts, and `--max-hours` stops it at a cap, resumable.
+**Changed since the second run (2026-11-26), from the development tasks only.** The intake stopped 3 of 23 clear
+development issues with questions about how to build the change (eager loading or joins, the encoding of an opaque
+cursor) or that the issue answered. It now writes what the issue does not mention as assumptions, and the
+orchestrator asks the requester only when the issue itself shows a decision is open (alternatives without a choice, a
+value deferred to someone else, a contradiction) and the agent quotes those words; the rest goes to the engineers as
+assumptions, listed in the pull request. Measured with `engineering-agents bench intake` (the intake alone on the 24 development
+tasks, 10 minutes on the GPU), two runs: 0 of 23 clear tasks stopped and the ambiguous one asked, in both. A first
+version, which asked the agent for values and behaviours the issue "leaves open", made it worse (16 of 23 clear tasks
+asked by the agent, 10 after the policy) and was replaced; raw runs in `evals/reports/2026-11-26-intake-check/`. From the second run's event
+logs: 63 % of its task time went to the tasks that failed, and five of them revalidated code their last round had
+not changed and replanned; a round that changes nothing is now not validated again (the plan is revised, and after a
+revised plan the task stops; simulated on the logs, it stops none of the resolved tasks). Every benchmark run prints
+a time and cost estimate before it starts, and `--max-hours` stops it at a cap, resumable.
 
 <!-- RESULTS:END -->
 
