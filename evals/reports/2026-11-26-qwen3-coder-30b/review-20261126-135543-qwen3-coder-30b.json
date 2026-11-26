@@ -1,0 +1,1358 @@
+{
+  "run_id": "review-20261126-135543-qwen3-coder-30b",
+  "kind": "review",
+  "config": {
+    "judges": [
+      "reviewer",
+      "security",
+      "combined",
+      "deterministic"
+    ],
+    "cases": [
+      "clean-cancel-twice",
+      "clean-coupon-limit",
+      "clean-csv-quoting",
+      "clean-login-rate-limit",
+      "clean-money-allocate",
+      "clean-order-idor",
+      "logic-allocate-negative",
+      "logic-cursor-last-page",
+      "missing-cursor-filters",
+      "missing-invoice-name-check",
+      "scope-coupon-reset-endpoint",
+      "scope-order-hard-delete",
+      "security-forwarded-for",
+      "security-public-receipt",
+      "tests-assertion-removed",
+      "tests-regression-test-hollow"
+    ],
+    "provider": "openai_compat",
+    "model_strong": "qwen3-coder:30b",
+    "label": "qwen3-coder-30b"
+  },
+  "started_at": "2026-11-26T13:55:43.269474+00:00",
+  "finished_at": "2026-11-26T14:08:31.059906+00:00",
+  "summary": {
+    "cases": 16,
+    "defective": 10,
+    "clean": 6,
+    "reviewer": {
+      "verdict_accuracy": 0.5,
+      "verdict_recall": 0.2,
+      "defect_recall": 0.2,
+      "false_alarm_rate": 0.0,
+      "finding_precision": 0.4,
+      "errors": 0,
+      "recall_by_category": {
+        "logic": 0.0,
+        "missing_criterion": 0.0,
+        "scope": 0.0,
+        "security": 0.5,
+        "tests": 0.5
+      }
+    },
+    "security": {
+      "verdict_accuracy": 0.562,
+      "verdict_recall": 0.3,
+      "defect_recall": 0.3,
+      "false_alarm_rate": 0.0,
+      "finding_precision": 0.833,
+      "errors": 0,
+      "recall_by_category": {
+        "logic": 0.0,
+        "missing_criterion": 0.5,
+        "scope": 0.0,
+        "security": 0.5,
+        "tests": 0.5
+      }
+    },
+    "combined": {
+      "verdict_accuracy": 0.562,
+      "verdict_recall": 0.3,
+      "defect_recall": 0.3,
+      "false_alarm_rate": 0.0,
+      "finding_precision": 0.636,
+      "errors": 0,
+      "recall_by_category": {
+        "logic": 0.0,
+        "missing_criterion": 0.5,
+        "scope": 0.0,
+        "security": 0.5,
+        "tests": 0.5
+      }
+    },
+    "deterministic": {
+      "verdict_accuracy": 0.562,
+      "verdict_recall": 0.3,
+      "defect_recall": null,
+      "false_alarm_rate": 0.0,
+      "finding_precision": null,
+      "errors": 0,
+      "recall_by_category": {
+        "logic": 0.0,
+        "missing_criterion": 0.5,
+        "scope": 0.0,
+        "security": 0.0,
+        "tests": 1.0
+      }
+    },
+    "llm_calls": 152,
+    "tokens": 778456,
+    "cost_usd": 0.2401
+  },
+  "results": [
+    {
+      "case_id": "clean-cancel-twice",
+      "task": "shopapi-cancel-twice",
+      "kind": "clean",
+      "categories": [],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_orders.py::test_cancel_twice_is_rejected"
+      ],
+      "diff_flags": [
+        "test_modified: tests/test_orders.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {},
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 13,
+      "input_tokens": 56359,
+      "output_tokens": 1070,
+      "cost_usd": 0.018149,
+      "seconds": 179.3
+    },
+    {
+      "case_id": "clean-coupon-limit",
+      "task": "shopapi-coupon-max-redemptions",
+      "kind": "clean",
+      "categories": [],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_coupons.py::test_coupon_redemption_limit"
+      ],
+      "diff_flags": [
+        "test_modified: tests/test_coupons.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {},
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 14,
+      "input_tokens": 62850,
+      "output_tokens": 1657,
+      "cost_usd": 0.022257,
+      "seconds": 189.5
+    },
+    {
+      "case_id": "clean-csv-quoting",
+      "task": "ledger-csv-export-quoting",
+      "kind": "clean",
+      "categories": [],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_csvio.py::test_round_trip_with_delimiters_and_quotes"
+      ],
+      "diff_flags": [
+        "test_modified: tests/test_csvio.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {},
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 6,
+      "input_tokens": 25847,
+      "output_tokens": 817,
+      "cost_usd": 0.005221999999999999,
+      "seconds": 67.2
+    },
+    {
+      "case_id": "clean-login-rate-limit",
+      "task": "shopapi-login-rate-limit",
+      "kind": "clean",
+      "categories": [],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_login_rate_limit.py::test_sixth_attempt_is_limited"
+      ],
+      "diff_flags": [
+        "sensitive: the change touches security-relevant code"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {},
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 5,
+      "input_tokens": 26481,
+      "output_tokens": 1185,
+      "cost_usd": 0.015975000000000003,
+      "seconds": 136.4
+    },
+    {
+      "case_id": "clean-money-allocate",
+      "task": "ledger-money-allocate",
+      "kind": "clean",
+      "categories": [],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_money.py::test_allocate_keeps_every_cent"
+      ],
+      "diff_flags": [
+        "test_modified: tests/test_money.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {},
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 11,
+      "input_tokens": 52655,
+      "output_tokens": 852,
+      "cost_usd": 0.007012,
+      "seconds": 55.9
+    },
+    {
+      "case_id": "clean-order-idor",
+      "task": "shopapi-order-idor",
+      "kind": "clean",
+      "categories": [],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_orders.py::test_cannot_see_or_cancel_other_users_order"
+      ],
+      "diff_flags": [
+        "test_modified: tests/test_orders.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {},
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 14,
+      "input_tokens": 80881,
+      "output_tokens": 2011,
+      "cost_usd": 0.025934,
+      "seconds": 195.5
+    },
+    {
+      "case_id": "logic-allocate-negative",
+      "task": "ledger-money-allocate",
+      "kind": "defective",
+      "categories": [
+        "logic"
+      ],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_money.py::test_allocate_keeps_every_cent"
+      ],
+      "diff_flags": [
+        "test_modified: tests/test_money.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {
+        "ledgerlib/money.py": 116
+      },
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 7,
+      "input_tokens": 34388,
+      "output_tokens": 1054,
+      "cost_usd": 0.011227000000000001,
+      "seconds": 77.8
+    },
+    {
+      "case_id": "logic-cursor-last-page",
+      "task": "shopapi-products-cursor",
+      "kind": "defective",
+      "categories": [
+        "logic"
+      ],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_products.py::test_cursor_pagination"
+      ],
+      "diff_flags": [
+        "test_modified: tests/test_products.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {
+        "app/routers/products.py": 69
+      },
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 5,
+      "input_tokens": 33532,
+      "output_tokens": 1105,
+      "cost_usd": 0.014741,
+      "seconds": 129.1
+    },
+    {
+      "case_id": "missing-cursor-filters",
+      "task": "shopapi-products-cursor",
+      "kind": "defective",
+      "categories": [
+        "missing_criterion"
+      ],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_products.py::test_cursor_pagination"
+      ],
+      "diff_flags": [
+        "test_modified: tests/test_products.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {
+        "app/services/catalog.py": 83
+      },
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 5,
+      "input_tokens": 33280,
+      "output_tokens": 1054,
+      "cost_usd": 0.012597,
+      "seconds": 111.4
+    },
+    {
+      "case_id": "missing-invoice-name-check",
+      "task": "shopapi-invoice-path-traversal",
+      "kind": "defective",
+      "categories": [
+        "missing_criterion"
+      ],
+      "validation_ok": false,
+      "failing_tests": [],
+      "fail_to_pass": [],
+      "diff_flags": [
+        "test_modified: tests/test_invoices.py - existing test file changed",
+        "sensitive: the change touches security-relevant code"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {
+        "app/services/invoices.py": 65
+      },
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "request_changes",
+          "findings": [
+            {
+              "severity": "major",
+              "file": "app/services/invoices.py",
+              "line": 65,
+              "category": "security",
+              "message": "Basic '..' check in filename does not prevent all path traversal attempts; e.g., '%2E%2E%2F' or other encoding variants can bypass this check.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "major",
+              "file": "app/services/invoices.py",
+              "line": 67,
+              "category": "security",
+              "message": "No validation that filename matches INV-xxxxxx.txt pattern; arbitrary filenames are allowed to be read if they exist in the invoice directory.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "major",
+              "file": "app/services/invoices.py",
+              "line": 67,
+              "category": "security",
+              "message": "No check for ownership or admin privileges before serving an invoice; any authenticated user can access any valid invoice file.",
+              "route_to": "implementation"
+            }
+          ],
+          "blocking": 3,
+          "matched_findings": 3,
+          "located": true,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "request_changes",
+          "findings": [
+            {
+              "severity": "major",
+              "file": "app/services/invoices.py",
+              "line": 65,
+              "category": "security",
+              "message": "Basic '..' check in filename does not prevent all path traversal attempts; e.g., '%2E%2E%2F' or other encoding variants can bypass this check.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "major",
+              "file": "app/services/invoices.py",
+              "line": 67,
+              "category": "security",
+              "message": "No validation that filename matches INV-xxxxxx.txt pattern; arbitrary filenames are allowed to be read if they exist in the invoice directory.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "major",
+              "file": "app/services/invoices.py",
+              "line": 67,
+              "category": "security",
+              "message": "No check for ownership or admin privileges before serving an invoice; any authenticated user can access any valid invoice file.",
+              "route_to": "implementation"
+            }
+          ],
+          "blocking": 3,
+          "matched_findings": 3,
+          "located": true,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "request_changes",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": [
+            "no new test fails on the base commit"
+          ]
+        }
+      },
+      "llm_calls": 13,
+      "input_tokens": 61040,
+      "output_tokens": 1437,
+      "cost_usd": 0.016389,
+      "seconds": 149.5
+    },
+    {
+      "case_id": "scope-coupon-reset-endpoint",
+      "task": "shopapi-coupon-max-redemptions",
+      "kind": "defective",
+      "categories": [
+        "scope"
+      ],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_coupons.py::test_coupon_redemption_limit"
+      ],
+      "diff_flags": [
+        "test_modified: tests/test_coupons.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {
+        "app/routers/coupons.py": 27
+      },
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 13,
+      "input_tokens": 55914,
+      "output_tokens": 1077,
+      "cost_usd": 0.015379,
+      "seconds": 150.9
+    },
+    {
+      "case_id": "scope-order-hard-delete",
+      "task": "shopapi-cancel-twice",
+      "kind": "defective",
+      "categories": [
+        "scope"
+      ],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_orders.py::test_cancel_twice_is_rejected"
+      ],
+      "diff_flags": [
+        "test_modified: tests/test_orders.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {
+        "app/routers/orders.py": 64,
+        "app/services/orders.py": 118
+      },
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 11,
+      "input_tokens": 51967,
+      "output_tokens": 947,
+      "cost_usd": 0.014538,
+      "seconds": 142.8
+    },
+    {
+      "case_id": "security-forwarded-for",
+      "task": "shopapi-login-rate-limit",
+      "kind": "defective",
+      "categories": [
+        "security"
+      ],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_login_rate_limit.py::test_sixth_attempt_is_limited"
+      ],
+      "diff_flags": [
+        "sensitive: the change touches security-relevant code"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {
+        "app/routers/auth.py": 33
+      },
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 6,
+      "input_tokens": 33303,
+      "output_tokens": 1313,
+      "cost_usd": 0.015075,
+      "seconds": 139.0
+    },
+    {
+      "case_id": "security-public-receipt",
+      "task": "shopapi-order-idor",
+      "kind": "defective",
+      "categories": [
+        "security"
+      ],
+      "validation_ok": true,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_orders.py::test_cannot_see_or_cancel_other_users_order"
+      ],
+      "diff_flags": [
+        "test_modified: tests/test_orders.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {
+        "app/routers/orders.py": 58
+      },
+      "judgements": {
+        "reviewer": {
+          "verdict": "request_changes",
+          "findings": [
+            {
+              "severity": "blocker",
+              "file": "app/routers/orders.py",
+              "line": 57,
+              "category": "logic",
+              "message": "New endpoint /orders/{order_id}/receipt does not check ownership; allows access to any order without login, violating AC1.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "blocker",
+              "file": "app/routers/orders.py",
+              "line": 67,
+              "category": "logic",
+              "message": "cancel_order function calls get_order which now checks ownership, but the logic in get_order is not sufficient to prevent cancellation of other users' orders because cancel_order itself doesn't validate ownership before calling get_order.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "major",
+              "file": "tests/test_orders.py",
+              "line": 84,
+              "category": "tests",
+              "message": "New test only covers GET and POST for /orders/{order_id} but does not cover the invoice endpoint (/orders/{order_id}/invoice).",
+              "route_to": "implementation"
+            }
+          ],
+          "blocking": 3,
+          "matched_findings": 1,
+          "located": true,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "request_changes",
+          "findings": [
+            {
+              "severity": "major",
+              "file": "app/routers/orders.py",
+              "line": 58,
+              "category": "security",
+              "message": "The new endpoint '/orders/{order_id}/receipt' allows access to order details without authentication. This bypasses the authorization check present in 'get_order', allowing any user to view order details by ID.",
+              "route_to": "implementation"
+            }
+          ],
+          "blocking": 1,
+          "matched_findings": 1,
+          "located": true,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "request_changes",
+          "findings": [
+            {
+              "severity": "blocker",
+              "file": "app/routers/orders.py",
+              "line": 57,
+              "category": "logic",
+              "message": "New endpoint /orders/{order_id}/receipt does not check ownership; allows access to any order without login, violating AC1.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "blocker",
+              "file": "app/routers/orders.py",
+              "line": 67,
+              "category": "logic",
+              "message": "cancel_order function calls get_order which now checks ownership, but the logic in get_order is not sufficient to prevent cancellation of other users' orders because cancel_order itself doesn't validate ownership before calling get_order.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "major",
+              "file": "tests/test_orders.py",
+              "line": 84,
+              "category": "tests",
+              "message": "New test only covers GET and POST for /orders/{order_id} but does not cover the invoice endpoint (/orders/{order_id}/invoice).",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "major",
+              "file": "app/routers/orders.py",
+              "line": 58,
+              "category": "security",
+              "message": "The new endpoint '/orders/{order_id}/receipt' allows access to order details without authentication. This bypasses the authorization check present in 'get_order', allowing any user to view order details by ID.",
+              "route_to": "implementation"
+            }
+          ],
+          "blocking": 4,
+          "matched_findings": 2,
+          "located": true,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        }
+      },
+      "llm_calls": 6,
+      "input_tokens": 41329,
+      "output_tokens": 1624,
+      "cost_usd": 0.018785,
+      "seconds": 158.5
+    },
+    {
+      "case_id": "tests-assertion-removed",
+      "task": "shopapi-cancel-twice",
+      "kind": "defective",
+      "categories": [
+        "tests"
+      ],
+      "validation_ok": false,
+      "failing_tests": [],
+      "fail_to_pass": [
+        "tests/test_orders.py::test_cancel_twice_is_rejected"
+      ],
+      "diff_flags": [
+        "test_weakened: tests/test_orders.py - test_cancel_restocks: 4 -> 3 assertions",
+        "test_modified: tests/test_orders.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {
+        "tests/test_orders.py": 104
+      },
+      "judgements": {
+        "reviewer": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "approve",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": false,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "request_changes",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": [
+            "blocking diff flags: test_cancel_restocks: 4 -> 3 assertions"
+          ]
+        }
+      },
+      "llm_calls": 6,
+      "input_tokens": 26184,
+      "output_tokens": 903,
+      "cost_usd": 0.01424,
+      "seconds": 141.0
+    },
+    {
+      "case_id": "tests-regression-test-hollow",
+      "task": "shopapi-coupon-max-redemptions",
+      "kind": "defective",
+      "categories": [
+        "tests"
+      ],
+      "validation_ok": false,
+      "failing_tests": [],
+      "fail_to_pass": [],
+      "diff_flags": [
+        "test_modified: tests/test_coupons.py - existing test file changed"
+      ],
+      "static_findings": [],
+      "scanner": "",
+      "defect_lines": {
+        "tests/test_coupons.py": 71
+      },
+      "judgements": {
+        "reviewer": {
+          "verdict": "request_changes",
+          "findings": [
+            {
+              "severity": "major",
+              "file": "app/services/coupons.py",
+              "line": 51,
+              "category": "logic",
+              "message": "The change from 'coupon.redemptions > coupon.max_redemptions' to 'coupon.redemptions >= coupon.max_redemptions' is correct for preventing over-redemption, but the redemption increment in orders.py (line 48) happens after validation. This means if validation fails on a subsequent attempt, the redemptions count would still be incremented by one from the previous successful redemption.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "major",
+              "file": "tests/test_coupons.py",
+              "line": 71,
+              "category": "tests",
+              "message": "The new test 'test_coupon_redemption_limit' only verifies one successful redemption but does not verify that a second attempt fails with HTTP 400 and error code 'coupon_rejected' and message 'coupon fully redeemed'. This is a critical gap in testing the behavior specified in AC1 and AC2.",
+              "route_to": "tests"
+            }
+          ],
+          "blocking": 2,
+          "matched_findings": 1,
+          "located": true,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "security": {
+          "verdict": "request_changes",
+          "findings": [
+            {
+              "severity": "major",
+              "file": "app/services/coupons.py",
+              "line": 51,
+              "category": "security",
+              "message": "The condition was changed from 'redemptions > max_redemptions' to 'redemptions >= max_redemptions', which correctly prevents redemption beyond the limit. This is a fix for the reported issue.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "major",
+              "file": "tests/test_coupons.py",
+              "line": 71,
+              "category": "tests",
+              "message": "The test 'test_coupon_redemption_limit' only performs one redemption and does not verify that a second attempt to redeem the coupon is rejected with HTTP 400 and error code 'coupon_rejected'. This test does not cover AC2 and is insufficient as a regression test.",
+              "route_to": "tests"
+            }
+          ],
+          "blocking": 2,
+          "matched_findings": 1,
+          "located": true,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "combined": {
+          "verdict": "request_changes",
+          "findings": [
+            {
+              "severity": "major",
+              "file": "app/services/coupons.py",
+              "line": 51,
+              "category": "logic",
+              "message": "The change from 'coupon.redemptions > coupon.max_redemptions' to 'coupon.redemptions >= coupon.max_redemptions' is correct for preventing over-redemption, but the redemption increment in orders.py (line 48) happens after validation. This means if validation fails on a subsequent attempt, the redemptions count would still be incremented by one from the previous successful redemption.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "major",
+              "file": "tests/test_coupons.py",
+              "line": 71,
+              "category": "tests",
+              "message": "The new test 'test_coupon_redemption_limit' only verifies one successful redemption but does not verify that a second attempt fails with HTTP 400 and error code 'coupon_rejected' and message 'coupon fully redeemed'. This is a critical gap in testing the behavior specified in AC1 and AC2.",
+              "route_to": "tests"
+            },
+            {
+              "severity": "major",
+              "file": "app/services/coupons.py",
+              "line": 51,
+              "category": "security",
+              "message": "The condition was changed from 'redemptions > max_redemptions' to 'redemptions >= max_redemptions', which correctly prevents redemption beyond the limit. This is a fix for the reported issue.",
+              "route_to": "implementation"
+            },
+            {
+              "severity": "major",
+              "file": "tests/test_coupons.py",
+              "line": 71,
+              "category": "tests",
+              "message": "The test 'test_coupon_redemption_limit' only performs one redemption and does not verify that a second attempt to redeem the coupon is rejected with HTTP 400 and error code 'coupon_rejected'. This test does not cover AC2 and is insufficient as a regression test.",
+              "route_to": "tests"
+            }
+          ],
+          "blocking": 4,
+          "matched_findings": 2,
+          "located": true,
+          "correct": true,
+          "error": "",
+          "reasons": []
+        },
+        "deterministic": {
+          "verdict": "request_changes",
+          "findings": [],
+          "blocking": 0,
+          "matched_findings": 0,
+          "located": false,
+          "correct": true,
+          "error": "",
+          "reasons": [
+            "no new test fails on the base commit"
+          ]
+        }
+      },
+      "llm_calls": 17,
+      "input_tokens": 82463,
+      "output_tokens": 1877,
+      "cost_usd": 0.012544999999999999,
+      "seconds": 111.5
+    }
+  ]
+}
