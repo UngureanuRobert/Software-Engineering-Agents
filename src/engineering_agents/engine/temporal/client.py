@@ -80,8 +80,16 @@ class TemporalDriver:
     async def run(self, spec: TaskSpecInput, task: TaskSpec) -> TaskState:
         operator = Operator(task)
         handle = await self.engine.start(spec)
-        handled: set[str] = set()
         result_task = asyncio.ensure_future(handle.result())
+        try:
+            return await self._drive(spec, operator, result_task)
+        except asyncio.CancelledError:  # the run's time cap: cancel the workflow too, not only the polling
+            result_task.cancel()
+            await asyncio.shield(self.engine.cancel(spec.task_id))
+            raise
+
+    async def _drive(self, spec: TaskSpecInput, operator: Operator, result_task: asyncio.Future[Any]) -> TaskState:
+        handled: set[str] = set()
         while not result_task.done():
             await asyncio.sleep(self.poll_s)
             state = await self.engine.state(spec.task_id)

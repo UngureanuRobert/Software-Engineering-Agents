@@ -63,7 +63,9 @@ class BenchRun(BaseModel):
     results: list[TaskResult] = Field(default_factory=list)
     summary: dict[str, Any] = Field(default_factory=dict)
     resumes: int = Field(default=0, description="times the run was continued; retried tasks get fresh ids")
-    interrupted: str = Field(default="", description="why the run stopped early (model server or sandbox down)")
+    interrupted: str = Field(
+        default="", description="why the run stopped early (model server or sandbox down, or its time cap)"
+    )
 
 
 class TaskDriver(Protocol):
@@ -240,6 +242,25 @@ def save(run: BenchRun, path: Path) -> None:
     tmp.replace(path)
 
 
+# Mean minutes per task with qwen3-coder:30b on one A40 (Ollama, 6 slots), measured 2026-11-24 to 26: graph 63 (24
+# development tasks, 3 at a time), linear 26 and single 13 (8 held-out tasks, 6 at a time). About 80 % of the
+# concurrency was effective. Other models and GPUs differ: the estimate is a warning before renting, not a promise.
+MEASURED_MINUTES = {Mode.GRAPH: 63.0, Mode.LINEAR: 26.0, Mode.SINGLE: 13.0}
+
+
+def estimate(mode: Mode, jobs: int, concurrency: int, price_per_hour: float = 0.0) -> str:
+    minutes = MEASURED_MINUTES.get(mode)
+    if minutes is None or jobs == 0:
+        return ""
+    parallel = max(1.0, min(concurrency, jobs) * 0.8)
+    hours = jobs * minutes / 60 / parallel
+    cost = f", about ${hours * price_per_hour:.2f} at ${price_per_hour:g}/h" if price_per_hour else ""
+    return (
+        f"estimate: {jobs} {mode.value} task(s) x ~{minutes:g} min, {concurrency} at a time: about {hours:.1f} h"
+        f"{cost} (from the A40 runs with qwen3-coder:30b)"
+    )
+
+
 async def run_benchmark(
     config: BenchConfig,
     *,
@@ -249,7 +270,13 @@ async def run_benchmark(
     resume: str | None = None,
     output: Path | None = None,
     progress: Any = print,
+    max_hours: float | None = None,
+    price_per_hour: float = 0.0,
 ) -> BenchRun:
+    """Run (or continue) a benchmark. ``max_hours`` caps this invocation's wall clock: at the cap the tasks in flight
+    are cancelled and the run stops as interrupted, so ``--resume`` repeats exactly the tasks without a result."""
+    deadline = time.monotonic() + max_hours * 3600 if max_hours else None
+    cap = f"time cap of {max_hours:g} h reached" if max_hours else ""
     if resume:
         path = output or run_path(resume)
         run = BenchRun.model_validate_json(path.read_text(encoding="utf-8"))
@@ -270,6 +297,9 @@ async def run_benchmark(
     tasks = load_tasks(split=config.suite, ids=config.ids or None)
     done = {(r.task_id, r.run) for r in run.results}
     jobs = [(task, i) for i in range(config.runs) for task in tasks if (task.id, i) not in done]
+    forecast = estimate(config.mode, len(jobs), config.concurrency, price_per_hour)
+    if forecast:
+        progress(forecast + (f"; stops at {max_hours:g} h" if max_hours else ""))
     semaphore = asyncio.Semaphore(max(1, config.concurrency))
     scratch = Path(tempfile.mkdtemp(prefix="engineering-agents-bench-"))
     lock = asyncio.Lock()
@@ -278,6 +308,9 @@ async def run_benchmark(
     async def one(task: TaskSpec, index: int) -> None:
         async with semaphore:
             if interruption:  # the model server or the sandbox is down: do not burn the remaining tasks
+                return
+            if deadline is not None and time.monotonic() >= deadline:
+                interruption.append(cap)
                 return
             started = time.monotonic()
             result = TaskResult(
@@ -306,7 +339,13 @@ async def run_benchmark(
                     oracle_outcome=task.expected_outcome,
                     budgets=config.budgets,
                 )
-                state = await driver.run(spec, task)
+                remaining = None if deadline is None else max(1.0, deadline - time.monotonic())
+                try:
+                    state = await asyncio.wait_for(driver.run(spec, task), remaining)
+                except TimeoutError:  # the cap, not the task: it gets no result and is repeated on --resume
+                    interruption.append(cap)
+                    progress(f"STOP {task.id}#{index}: {cap}")
+                    return
                 problem = infrastructure_error(state)
                 if problem:
                     interruption.append(f"{task.id}: {problem}")
@@ -352,6 +391,13 @@ class LocalDriver:
     async def run(self, spec: TaskSpecInput, task: TaskSpec) -> TaskState:
         operator = Operator(task)
         job = self.engine.start(spec)
+        try:
+            return await self._drive(spec, operator, job)
+        except asyncio.CancelledError:  # the run's time cap: stop the task too, not only the polling
+            job.cancel()
+            raise
+
+    async def _drive(self, spec: TaskSpecInput, operator: Operator, job: asyncio.Task[TaskState]) -> TaskState:
         handled: set[str] = set()
         while not job.done():
             await asyncio.sleep(self.poll_s)

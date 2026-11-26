@@ -224,6 +224,55 @@ def test_repeated_failure_triggers_replan_then_escalation() -> None:
     assert kinds(state).count("plan") >= 2
 
 
+def _complete_unchanged(
+    state: TaskState, command: Any, outputs: dict[NodeKind, dict[str, Any]], stop_at: NodeKind | None = None
+) -> Any:
+    """Complete every node the supervisor asks for without changing the code, until it asks for a validation, for a
+    node of kind ``stop_at``, or for something other than nodes."""
+    stops = {NodeKind.VALIDATE, stop_at}
+    while isinstance(command, sv.RunNodes) and all(n.kind not in stops for n in command.nodes):
+        sv.mark_running(state, command.nodes, NOW)
+        for node in command.nodes:
+            tree = state.head if node.kind in (NodeKind.IMPLEMENT, NodeKind.WRITE_TESTS, NodeKind.MERGE) else ""
+            result = NodeResult(node_id=node.id, ok=True, tree_out=tree, output=outputs.get(node.kind, {}))
+            sv.apply(state, result, NOW)
+        command = sv.decide(state, NOW)
+    return command
+
+
+def test_a_round_that_changes_nothing_is_not_validated_again() -> None:
+    # found on the development run with a 30B model: repair rounds that changed nothing were validated again and
+    # again (the same tree, the same failures) and replanned, for up to 40 more minutes per task
+    state = new_state()
+    first = run(state, PRELUDE, stop_before=NodeKind.VALIDATE)
+    failing = report(False, [failure("c1", FailureClass.CODE)], tree=state.head)
+    sv.mark_running(state, first.nodes, NOW)
+    sv.apply(state, NodeResult(node_id=first.nodes[0].id, ok=True, output=failing), NOW)
+    repair = sv.decide(state, NOW)
+    assert isinstance(repair, sv.RunNodes) and repair.nodes[0].kind == NodeKind.IMPLEMENT
+    # the repair changes nothing: the plan is revised at once, without validating the same tree again
+    command = _complete_unchanged(state, repair, {}, stop_at=NodeKind.PLAN)
+    assert isinstance(command, sv.RunNodes) and command.nodes[0].kind == NodeKind.PLAN
+    assert "changed nothing" in command.nodes[0].instructions and state.usage.plan_revisions == 1
+    assert kinds(state).count("validate") == 1
+    # the revised plan changes nothing either: the task stops
+    command = _complete_unchanged(state, command, {NodeKind.PLAN: {"plan": PLAN.model_dump()}})
+    assert isinstance(command, sv.Finish) and command.outcome == Outcome.ESCALATED
+    assert "the revised plan changed nothing" in command.reason and kinds(state).count("validate") == 1
+
+
+def test_linear_repair_that_changes_nothing_stops_without_revalidating() -> None:
+    state = new_state(Mode.LINEAR)
+    prelude = {k: v for k, v in PRELUDE.items() if k != NodeKind.PLAN}
+    first = run(state, prelude, stop_before=NodeKind.VALIDATE)
+    failing = report(False, [failure("c1", FailureClass.CODE)], tree=state.head)
+    sv.mark_running(state, first.nodes, NOW)
+    sv.apply(state, NodeResult(node_id=first.nodes[0].id, ok=True, output=failing), NOW)
+    command = _complete_unchanged(state, sv.decide(state, NOW), {})
+    assert isinstance(command, sv.Finish) and "its repair pass changed nothing" in command.reason
+    assert kinds(state).count("validate") == 1
+
+
 def test_one_rule_broken_on_several_lines_is_one_failure_round() -> None:
     # found on the first GPU run: three B007 findings in one new test file share a fingerprint (line numbers are
     # normalised); counted per occurrence they looked like a failure that survived three repairs, and the

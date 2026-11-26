@@ -78,8 +78,9 @@ The whole plan runs with one command, one run after the other, and stops at once
 ```bash
 bash scripts/gpu_bench.sh <env file> all qwen3-coder-30b
 ```
-Phases: `check`, `smoke` (one real task, up to an hour), `dev` (graph on the 24 development tasks), `heldout`
-(graph, linear and single on the 8 held-out tasks), `review` (the review benchmark with the model as judge), `all`.
+Phases: `check`, `smoke` (one real task, up to an hour), `intake` (the intake alone on the development tasks),
+`dev` (graph on the 24 development tasks), `heldout` (graph, linear and single on the 8 held-out tasks), `review` (the
+review benchmark with the model as judge), `all`.
 Logs in `.agents/logs/`. Keep the laptop awake and on power for the whole run: if it sleeps, the tunnel drops and the
 pod is billed while nothing runs.
 
@@ -93,6 +94,13 @@ Time, measured on 2026-11-24 to 26 with one A40 and `qwen3-coder:30b` (budgets 3
 model calls ~9–14 s median and 70–90 s at p90 with 6 slots busy); held-out graph about 2.5 hours, linear 1 hour,
 single half an hour; the review benchmark 13 minutes. About 15 hours for `all`. The earlier estimate (4 hours, from a
 single 9-minute task) was far too low.
+
+Cost guards: every `bench run` prints an estimate first (tasks × the measured minutes per task for its mode ÷ the
+effective concurrency × `ENGINEERING_AGENTS_GPU_COST_PER_HOUR`); read it before renting. `--max-hours H` (in `gpu_bench.sh`:
+`ENGINEERING_AGENTS_BENCH_MAX_HOURS` in the env file) stops a run after H hours: the tasks in flight are cancelled, the finished ones
+stay, and `--resume` continues. The `intake` phase (`engineering-agents bench intake`) measures the intake alone in minutes.
+Before terminating a pod, copy its server log if the run is to be analysed: `scp -P <port> root@<ip>:/root/ollama.log
+.agents/logs/ollama-<date>.log`.
 
 To stop for the night and continue on another pod: stop the plan (its finished tasks are already saved in the run
 file), close the tunnel, terminate the pod, and do not commit or change `src/`, `evals/tasks`, `evals/review_cases`,

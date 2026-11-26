@@ -19,6 +19,11 @@ entirely a model is hard to test and drifts.
 - Failures are fingerprinted. A fingerprint that keeps coming back after repairs (seen more than twice) means no
   progress: the supervisor asks for a revised plan while the plan-revision budget lasts, then escalates. Budgets
   (steps, calls, tokens, sandbox runs, repairs, review rounds, wall clock) end runaway loops.
+- A round after a failed validation that changed nothing (the merged tree is the tree that failed) is not validated
+  again: after a repair round the plan is revised at once, after a revised plan the task stops (added 2026-11-26).
+  On the development run with a 30B model five tasks revalidated an unchanged tree, up to three times, and went on
+  for up to 40 more minutes; none of them was resolved. Stopping at the first unchanged round would have cut one task
+  that later reached a passing validation after a replan, so the first one replans instead.
 - `linear` (fixed pipeline with one generic repair) and `single` (one agent with every tool) are kept as baselines
   on the same benchmark; `oracle` and `noop` validate the harness.
 - A clarification stops the task until a person answers, so the policy decides which of the Intake agent's open

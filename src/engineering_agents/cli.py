@@ -110,6 +110,9 @@ def bench_run(
     backend: str = typer.Option(None, help="sandbox backend override"),
     resume: str = typer.Option(None, help="resume an interrupted run id"),
     output: Path = typer.Option(None, help="results file (default evals/reports/runs/<run-id>.json)"),
+    max_hours: float = typer.Option(
+        None, help="stop after this many hours (tasks in flight are cancelled; --resume repeats them)"
+    ),
 ) -> None:
     """Run the benchmark and evaluate every delivered patch with the hidden tests."""
     from engineering_agents.engine.runtime import build_runtime
@@ -161,6 +164,8 @@ def bench_run(
             resume=resume,
             output=output,
             progress=typer.echo,
+            max_hours=max_hours,
+            price_per_hour=settings.gpu_cost_per_hour,
         )
         typer.echo(json.dumps({k: v for k, v in run.summary.items() if k != "unresolved"}, indent=2))
         typer.echo(f"results: evals/reports/runs/{run.run_id}.json")

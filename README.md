@@ -224,7 +224,10 @@ joins, the encoding of an opaque cursor) or already answered by the issue. The i
 with a kind, the issue's words that leave it open and an assumption; the orchestrator asks the requester only for a
 missing value, an open behaviour or a conflict whose quote is found in the issue, and passes the rest to the engineers
 as assumptions, listed in the pull request. `engineering-agents bench intake` measures this on the development tasks in minutes
-(intake only).
+(intake only). From the same run's event logs: 63 % of its task time went to the tasks that failed, and five of them
+revalidated code their last round had not changed and replanned; a round that changes nothing is now not validated
+again (the plan is revised, and after a revised plan the task stops). Every benchmark run prints a time and cost
+estimate before it starts, and `--max-hours` stops it at a cap, resumable.
 
 <!-- RESULTS:END -->
 

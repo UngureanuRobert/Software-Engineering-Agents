@@ -260,6 +260,9 @@ def _advance(state: TaskState, now: datetime) -> Command:
                 f"part of the change on top of the current code.",
                 tests="",
             )
+        unchanged = _unchanged_after_failure(state)
+        if unchanged is not None:
+            return unchanged
         return _go(state, "validate", NodeKind.VALIDATE)
     if phase in ("validate", "triage"):
         report = state.validation
@@ -372,6 +375,43 @@ def _repair_round(state: TaskState, *, code: str, tests: str) -> RunNodes:
     if tests:
         nodes.append(_add(state, NodeKind.WRITE_TESTS, lane="repair-tests", instructions=tests))
     return RunNodes(nodes)
+
+
+def _last_index(state: TaskState, kind: NodeKind) -> int:
+    return max((i for i, n in enumerate(state.nodes) if n.kind == kind), default=-1)
+
+
+def _unchanged_after_failure(state: TaskState) -> Command | None:
+    """A round after a failed validation that changed nothing: validating the same tree again only repeats its
+    failures. After a repair round the plan is revised at once (the repairs are not converging); after a revised plan
+    that changed nothing too, the task stops. On the development run with a 30B model, tasks went on for up to 40
+    minutes after such a round, revalidating the same tree and replanning, and none of them was resolved."""
+    report = state.validation
+    if report is None or report.ok or state.head != report.tree:
+        return None
+    failures = [f for f in report.failures if f.classification not in IGNORED] or report.failures
+    summary = failures_summary(failures, 3)
+    if state.spec.mode == Mode.LINEAR:
+        return _finish(state, Outcome.ESCALATED, "linear pipeline: its repair pass changed nothing\n" + summary)
+    after_plan = _last_index(state, NodeKind.PLAN) > max(
+        _last_index(state, NodeKind.VALIDATE), _last_index(state, NodeKind.FULL_VALIDATION)
+    )
+    if after_plan or state.usage.plan_revisions >= state.spec.budgets.plan_revisions:
+        what = "the revised plan" if after_plan else "the repair round"
+        return _finish(
+            state, Outcome.ESCALATED, f"no progress: {what} changed nothing and the same failures remain\n" + summary
+        )
+    state.usage.plan_revisions += 1
+    state.plan_attempts = 0
+    return _go(
+        state,
+        "plan",
+        NodeKind.PLAN,
+        instructions=(
+            "The last repair round changed nothing and validation still fails. Revise the plan (scope, approach) "
+            "using this evidence:\n" + summary
+        ),
+    )
 
 
 def _route_failures(state: TaskState, report: ValidationReport) -> Command:
