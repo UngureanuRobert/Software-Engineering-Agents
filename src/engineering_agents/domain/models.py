@@ -384,6 +384,9 @@ class TaskState(BaseModel):
     set_aside_tests: list[str] = Field(
         default_factory=list, description="the team's own tests taken out of the change (orchestrator/supervisor.py)"
     )
+    set_aside_failed: list[str] = Field(
+        default_factory=list, description="disputed tests that could not be found in the change (not tried again)"
+    )
     review: ReviewVerdict | None = None
     security: ReviewVerdict | None = None
     approvals: list[Approval] = Field(default_factory=list)

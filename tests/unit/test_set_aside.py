@@ -112,6 +112,27 @@ def test_one_new_test_failing_again_after_a_repair_is_set_aside() -> None:
     assert isinstance(command, sv.RunNodes) and command.nodes[0].kind == NodeKind.VALIDATE
 
 
+def test_a_test_that_cannot_be_set_aside_goes_back_to_the_usual_routing() -> None:
+    # a collection error, or a module that does not parse, has no function to take out: the task must not stop
+    state = new_state()
+    command = drive(
+        state,
+        sv.decide(state, NOW),
+        validate=lambda s: failing(NEW, tree=s.head),
+        change=True,
+        stop=NodeKind.SET_ASIDE_TESTS,
+    )
+    node = command.nodes[0]
+    sv.mark_running(state, [node], NOW)
+    sv.apply(state, NodeResult(node_id=node.id, ok=False, error="the test could not be found in the change"), NOW)
+    assert state.set_aside_failed == ["tests/test_new.py::test_rounding"] and state.set_aside_tests == []
+    command = sv.decide(state, NOW)
+    assert isinstance(command, sv.RunNodes)
+    assert command.nodes[0].kind in (NodeKind.ANALYZE_FAILURE, NodeKind.IMPLEMENT, NodeKind.WRITE_TESTS, NodeKind.PLAN)
+    report = ValidationReport.model_validate(failing(NEW, tree="t")["report"])
+    assert sv._disputed_test(state, report, times=1) is None  # not tried again
+
+
 def test_a_round_that_left_the_single_new_test_failing_sets_it_aside_at_once() -> None:
     state = new_state()
     first = drive(
@@ -173,6 +194,7 @@ async def test_the_activity_removes_the_test_and_never_touches_base_tests(make_r
             "def test_good():\n    assert True\n\n\ndef test_rounding():\n    assert 1624 == 1625\n", encoding="utf-8"
         )
         (workspace.path / "tests" / "test_only.py").write_text("def test_bad():\n    assert 0\n", encoding="utf-8")
+        (workspace.path / "tests" / "test_broken.py").write_text("def test_x(:\n    pass\n", encoding="utf-8")
         tree = workspace.checkpoint(base, "team change", author="team")
     activities = Activities(SimpleNamespace(store=store, workspaces=workspaces))  # type: ignore[arg-type]
     out = await activities.set_aside_tests(
@@ -181,7 +203,12 @@ async def test_the_activity_removes_the_test_and_never_touches_base_tests(make_r
             repo="sample",
             base_sha=base,
             tree=tree,
-            tests=["tests/test_new.py::test_rounding", "tests/test_only.py::test_bad", "tests/test_a.py::test_old"],
+            tests=[
+                "tests/test_new.py::test_rounding",
+                "tests/test_only.py::test_bad",
+                "tests/test_a.py::test_old",
+                "tests/test_broken.py::test_x",  # does not parse: left alone, not an error
+            ],
         )
     )
     assert out.detail.splitlines() == ["tests/test_new.py::test_rounding", "tests/test_only.py::test_bad"]

@@ -46,6 +46,29 @@ async def test_cancelling_the_local_driver_stops_the_task_itself() -> None:
     assert engine.job is not None and engine.job.cancelled()
 
 
+class TimeoutInsideTask:
+    """A task whose own code times out (a model call, a sandbox command): that is the task's error, not the cap."""
+
+    async def run(self, spec: TaskSpecInput, task: TaskSpec) -> TaskState:
+        raise TimeoutError("the sandbox did not answer")
+
+
+async def test_a_timeout_inside_a_task_is_not_taken_for_the_cap(tmp_path: Path) -> None:
+    config = BenchConfig(suite="dev", ids=["shopapi-order-notes"], mode=Mode.GRAPH)
+    for max_hours in (None, 1.0):
+        run = await run_benchmark(
+            config,
+            driver=TimeoutInsideTask(),  # type: ignore[arg-type]
+            store=RepoStore(tmp_path / f"repos-{max_hours}"),
+            sandbox=None,  # type: ignore[arg-type]
+            output=tmp_path / f"run-{max_hours}.json",
+            progress=lambda _: None,
+            max_hours=max_hours,
+        )
+        assert run.interrupted == "" and run.finished_at is not None
+        assert len(run.results) == 1 and "TimeoutError" in run.results[0].error
+
+
 class SlowDriver:
     """A task that never ends by itself; records whether it was cancelled."""
 

@@ -283,11 +283,15 @@ def _advance(state: TaskState, now: datetime) -> Command:
         return _route_failures(state, report)
     if phase == "set_aside":
         node = state.last(NodeKind.SET_ASIDE_TESTS)
-        if node is None or node.status != NodeStatus.SUCCEEDED:
-            return _finish(
-                state, Outcome.ESCALATED, f"the disputed test could not be set aside: {node.error if node else ''}"
-            )
-        return _go(state, "validate", NodeKind.VALIDATE)
+        if node is not None and node.status == NodeStatus.SUCCEEDED:
+            return _go(state, "validate", NodeKind.VALIDATE)
+        # the test could not be taken out (a collection error has no function to remove, a module that does not
+        # parse): the failure goes through the usual routing instead, and this test is not tried again
+        if state.validation is not None and not state.validation.ok:
+            return _route_failures(state, state.validation)
+        return _finish(
+            state, Outcome.ESCALATED, f"the disputed test could not be set aside: {node.error if node else ''}"
+        )
     if phase == "review":
         return _after_review(state)
     if phase == "approval":
@@ -410,7 +414,7 @@ def _disputed_test(state: TaskState, report: ValidationReport, *, times: int) ->
     path = test.split("::", 1)[0]
     if path in state.repo_files or not is_test_file(path) or state.test_failures.get(test, 0) < times:
         return None
-    return test
+    return None if test in state.set_aside_failed else test
 
 
 def _set_aside(state: TaskState, test: str) -> RunNodes:
@@ -725,10 +729,13 @@ def apply(state: TaskState, result: NodeResult, now: datetime) -> list[Event]:
         )
     elif kind == NodeKind.VALIDATE:  # no report for this tree: the previous tree's verdict must not stand in for it
         state.validation = None
-    elif kind == NodeKind.SET_ASIDE_TESTS and result.ok:
-        state.head = node.tree_out
-        state.set_aside_tests += [str(t) for t in out.get("set_aside", [])]
-        events.append(Event("tests_set_aside", {"tests": list(out.get("set_aside", []))}))
+    elif kind == NodeKind.SET_ASIDE_TESTS:
+        if result.ok:
+            state.head = node.tree_out
+            state.set_aside_tests += [str(t) for t in out.get("set_aside", [])]
+            events.append(Event("tests_set_aside", {"tests": list(out.get("set_aside", []))}))
+        else:
+            state.set_aside_failed += [line for line in node.instructions.splitlines() if line.strip()]
     elif kind == NodeKind.FULL_VALIDATION:
         state.full_validation = None
     elif kind == NodeKind.ANALYZE_FAILURE and state.validation is not None:

@@ -342,8 +342,10 @@ async def run_benchmark(
                 remaining = None if deadline is None else max(1.0, deadline - time.monotonic())
                 try:
                     state = await asyncio.wait_for(driver.run(spec, task), remaining)
-                except TimeoutError:  # the cap, not the task: it gets no result and is repeated on --resume
-                    interruption.append(cap)
+                except TimeoutError:
+                    if deadline is None or time.monotonic() < deadline:
+                        raise  # a timeout inside the task, not the cap: an error of this task like any other
+                    interruption.append(cap)  # the cap: no result, repeated on --resume
                     progress(f"STOP {task.id}#{index}: {cap}")
                     return
                 problem = infrastructure_error(state)

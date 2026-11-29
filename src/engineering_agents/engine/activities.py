@@ -410,7 +410,10 @@ class Activities:
                 target = workspace.resolve_path(path)
                 if not target.is_file():
                     continue
-                text, done = remove_tests(target.read_text(encoding="utf-8"), nodeids)
+                try:
+                    text, done = remove_tests(target.read_text(encoding="utf-8"), nodeids)
+                except (SyntaxError, UnicodeDecodeError):  # a module that does not parse: nothing to take out safely
+                    continue
                 if not done:
                     continue
                 removed += done
