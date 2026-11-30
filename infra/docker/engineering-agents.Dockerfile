@@ -12,7 +12,11 @@ RUN npm run build
 
 FROM python:3.12-slim AS base
 COPY --from=ghcr.io/astral-sh/uv:0.12.22 /uv /usr/local/bin/uv
-RUN apt-get update \
+# Security updates of the base image. Bump SECURITY_REFRESH when a scan finds a fixed package: a cached layer
+# with the same command would otherwise keep the old packages.
+ARG SECURITY_REFRESH=2026-11-30
+RUN echo "security refresh $SECURITY_REFRESH" \
+ && apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends git ripgrep \
  && rm -rf /var/lib/apt/lists/*

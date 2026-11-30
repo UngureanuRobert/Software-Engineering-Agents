@@ -19,8 +19,11 @@ RUN set -eux; \
 
 FROM python:3.12-slim
 ARG PROFILE
-# security updates of the base image (checked with trivy image)
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+# Security updates of the base image (checked with trivy image). Bump SECURITY_REFRESH when a scan finds a fixed
+# package: a cached layer with the same command would otherwise keep the old packages.
+ARG SECURITY_REFRESH=2026-11-30
+RUN echo "security refresh $SECURITY_REFRESH" \
+ && apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin sandbox
 COPY --from=wheelhouse /wheelhouse /wheelhouse
 COPY targets/${PROFILE}/requirements.txt /opt/engineering-agents/requirements.txt
