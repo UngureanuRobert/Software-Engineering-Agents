@@ -1,7 +1,7 @@
 """File-backed stores: transcripts (claim-check for conversations), artifacts and the event projection.
 
-Used by the local engine and by single-host deployments (a shared volume). ``engineering_agents.store.postgres`` implements the
-same interfaces on PostgreSQL for the API and multi-worker deployments.
+Used by the local engine and by single-host deployments (a shared volume). ``engineering_agents.store.postgres``
+implements the same interfaces on PostgreSQL for the API and multi-worker deployments.
 """
 
 from __future__ import annotations

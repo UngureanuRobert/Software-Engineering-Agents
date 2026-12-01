@@ -77,7 +77,10 @@ async def test_model_and_tool_calls_are_traced_and_counted(tmp_path: Path, make_
         )
     )
     assert sample("engineering_agents_llm_calls_total", labels) == before + 1
-    assert sample("engineering_agents_llm_tokens_total", {"provider": "fake", "model": "fake", "direction": "output"}) >= 20
+    assert (
+        sample("engineering_agents_llm_tokens_total", {"provider": "fake", "model": "fake", "direction": "output"})
+        >= 20
+    )
     assert sample("engineering_agents_tool_calls_total", tool_labels) == tools_before + 1
 
     spans = {s.name: s for s in EXPORTER.get_finished_spans()}

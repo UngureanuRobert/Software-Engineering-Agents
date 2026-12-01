@@ -1,4 +1,5 @@
-"""`engineering-agents bench intake`: the real intake node and clarification policy on development tasks, with a scripted model."""
+"""`engineering-agents bench intake`: the real intake node and clarification policy on development tasks, with a
+scripted model."""
 
 from __future__ import annotations
 

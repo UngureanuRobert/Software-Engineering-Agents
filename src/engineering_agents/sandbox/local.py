@@ -56,7 +56,8 @@ class LocalBackend(SandboxBackend):
     def __init__(self, cache_dir: Path | None = None, *, allow: bool = False) -> None:
         if not (allow or os.environ.get("ENGINEERING_AGENTS_ALLOW_LOCAL_SANDBOX") == "1"):
             raise SandboxUnavailable(
-                "the local sandbox runs code without isolation; pass allow=True or set ENGINEERING_AGENTS_ALLOW_LOCAL_SANDBOX=1"
+                "the local sandbox runs code without isolation; "
+                "pass allow=True or set ENGINEERING_AGENTS_ALLOW_LOCAL_SANDBOX=1"
             )
         self.cache_dir = cache_dir or _root() / ".agents" / "venvs"
         self._locks: dict[str, asyncio.Lock] = {}

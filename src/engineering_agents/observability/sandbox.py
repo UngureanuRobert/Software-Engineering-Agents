@@ -18,7 +18,10 @@ class InstrumentedSandbox(SandboxBackend):
         return getattr(self.inner, item)
 
     async def run(self, request: SandboxRequest) -> SandboxResult:
-        attributes = {"engineering_agents.sandbox.profile": request.profile, "engineering_agents.sandbox.label": request.label[:60]}
+        attributes = {
+            "engineering_agents.sandbox.profile": request.profile,
+            "engineering_agents.sandbox.label": request.label[:60],
+        }
         with tracer.start_as_current_span(
             "sandbox " + (request.label or request.argv[0]), attributes=attributes
         ) as span:

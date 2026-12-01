@@ -26,7 +26,9 @@ class Message(BaseModel):
         default=None, description="provider-native content blocks (e.g. reasoning blocks), replayed unchanged"
     )
     provider: str = ""
-    meta: dict[str, Any] | None = Field(default=None, description="Software Engineering Agents bookkeeping (usage, tool output); not sent")
+    meta: dict[str, Any] | None = Field(
+        default=None, description="Software Engineering Agents bookkeeping (usage, tool output); not sent"
+    )
 
 
 class ToolSchema(BaseModel):

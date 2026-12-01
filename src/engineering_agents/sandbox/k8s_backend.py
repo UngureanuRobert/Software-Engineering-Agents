@@ -1,9 +1,10 @@
 """Kubernetes backend: every command is a Job in the sandbox namespace.
 
 The workspace archive travels in a Secret (base64, size-checked) that an init container unpacks into an emptyDir; the
-command container runs the sandbox image's entrypoint with ``ENGINEERING_AGENTS_COLLECT_TO_LOG=1`` so report files come back in
-the pod log. The namespace carries a deny-all NetworkPolicy, a ResourceQuota and the "restricted" Pod Security level
-(infra/kubernetes/base/sandbox); the worker's ServiceAccount may only manage Jobs, Pods/logs and Secrets there.
+command container runs the sandbox image's entrypoint with ``ENGINEERING_AGENTS_COLLECT_TO_LOG=1`` so report files
+come back in the pod log. The namespace carries a deny-all NetworkPolicy, a ResourceQuota and the "restricted" Pod
+Security level (infra/kubernetes/base/sandbox); the worker's ServiceAccount may only manage Jobs, Pods/logs and
+Secrets there.
 """
 
 from __future__ import annotations
@@ -27,8 +28,8 @@ from engineering_agents.sandbox.base import (
 
 MAX_ARCHIVE = 1_000_000  # a Secret holds at most 1 MiB; the archive is stored raw (base64 only in transit)
 # one marker per line; a trailing \r is tolerated (logs read through a Windows console)
-COLLECT = re.compile(r"^@@Software Engineering Agents-COLLECT (\S+) ([A-Za-z0-9+/=]+)\s*$", re.MULTILINE)
-STREAM = re.compile(r"^@@Software Engineering Agents-STREAM (stdout|stderr) ([A-Za-z0-9+/=]*)\s*$", re.MULTILINE)
+COLLECT = re.compile(r"^@@AGENTS-COLLECT (\S+) ([A-Za-z0-9+/=]+)\s*$", re.MULTILINE)
+STREAM = re.compile(r"^@@AGENTS-STREAM (stdout|stderr) ([A-Za-z0-9+/=]*)\s*$", re.MULTILINE)
 
 
 def job_manifest(
@@ -56,7 +57,10 @@ def job_manifest(
     return {
         "apiVersion": "batch/v1",
         "kind": "Job",
-        "metadata": {"name": name, "labels": {"app.kubernetes.io/part-of": "engineering-agents", "engineering_agents.sandbox": "1"}},
+        "metadata": {
+            "name": name,
+            "labels": {"app.kubernetes.io/part-of": "engineering-agents", "engineering_agents.sandbox": "1"},
+        },
         "spec": {
             "backoffLimit": 0,
             "activeDeadlineSeconds": limits.timeout_s,

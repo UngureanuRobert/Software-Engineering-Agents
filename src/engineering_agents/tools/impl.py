@@ -61,7 +61,8 @@ def _index(ctx: ToolContext) -> RepoIndex:
 def _checkpoint(ctx: ToolContext, message: str) -> str:
     return ctx.workspace.checkpoint(
         ctx.tree,
-        f"{ctx.agent}: {message}\n\nengineering-agents-task: {ctx.task_id}\nengineering-agents-node: {ctx.node_id}\nengineering-agents-step: {ctx.step}",
+        f"{ctx.agent}: {message}\n\nengineering-agents-task: {ctx.task_id}\n"
+        f"engineering-agents-node: {ctx.node_id}\nengineering-agents-step: {ctx.step}",
         author=ctx.agent,
     )
 

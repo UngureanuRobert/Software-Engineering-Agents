@@ -290,7 +290,8 @@ def test_metrics_health_and_dashboard(tmp_path: Path) -> None:
         assert client.get("/readyz").json() == {"ready": True, "checks": {"store": "ok", "engine": "ok"}}
         client.get("/api/v1/tasks", headers=VIEWER)
         assert (
-            'engineering_agents_api_requests_total{method="GET",route="/api/v1/tasks",status="200"}' in client.get("/metrics").text
+            'engineering_agents_api_requests_total{method="GET",route="/api/v1/tasks",status="200"}'
+            in client.get("/metrics").text
         )
         assert client.get("/tasks/t-1").text == "<html>engineering-agents</html>"
         assert client.get("/assets/app.js").text == "console.log(1)"

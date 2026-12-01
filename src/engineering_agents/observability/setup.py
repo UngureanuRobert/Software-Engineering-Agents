@@ -2,8 +2,8 @@
 
 Tracing is OpenTelemetry: spans for API requests, Temporal workflows and activities (Temporal's tracing
 interceptor carries the context from the API through the workflow to every activity) and for every model call,
-tool call, validation run and sandbox execution. Exported over OTLP when ``ENGINEERING_AGENTS_OTEL_ENDPOINT`` is set; without
-it the API calls are no-ops. Metrics are Prometheus: the API serves /metrics, workers serve them on
+tool call, validation run and sandbox execution. Exported over OTLP when ``ENGINEERING_AGENTS_OTEL_ENDPOINT`` is set;
+without it the API calls are no-ops. Metrics are Prometheus: the API serves /metrics, workers serve them on
 ``ENGINEERING_AGENTS_METRICS_PORT``.
 """
 

@@ -15,7 +15,12 @@ from openai import AsyncOpenAI
 
 from engineering_agents.agents.context import fit_context
 from engineering_agents.agents.loop import AgentRun, run_agent
-from engineering_agents.analysis.diffcheck import approval_digests, check_change, find_test_config_tampering, find_test_tampering
+from engineering_agents.analysis.diffcheck import (
+    approval_digests,
+    check_change,
+    find_test_config_tampering,
+    find_test_tampering,
+)
 from engineering_agents.analysis.junit import parse_junit
 from engineering_agents.domain.models import (
     Delivery,

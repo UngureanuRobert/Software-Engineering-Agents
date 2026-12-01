@@ -1,5 +1,5 @@
-"""engineering-agents llm check: a model that calls the tool correctly and gives a structured final answer passes; one that only
-talks, garbles arguments or breaks the answer's schema fails."""
+"""engineering-agents llm check: a model that calls the tool correctly and gives a structured final answer passes;
+one that only talks, garbles arguments or breaks the answer's schema fails."""
 
 from __future__ import annotations
 

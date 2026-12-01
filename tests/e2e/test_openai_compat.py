@@ -1,6 +1,6 @@
-"""The self-hosted model path end to end, without a GPU: Software Engineering Agents talks to an OpenAI-compatible server (what Ollama and
-vLLM expose on RunPod) through the real OpenAI SDK and HTTP layer; the server answers like a model would, playing the
-scripted coupon scenario. The task must be resolved by the benchmark's hidden tests in both tool modes:
+"""The self-hosted model path end to end, without a GPU: the system talks to an OpenAI-compatible server (what Ollama
+and vLLM expose on RunPod) through the real OpenAI SDK and HTTP layer; the server answers like a model would, playing
+the scripted coupon scenario. The task must be resolved by the benchmark's hidden tests in both tool modes:
 ``native`` (function calling) and ``json`` (one JSON object per turn in the text, for models with weak tool calling).
 """
 

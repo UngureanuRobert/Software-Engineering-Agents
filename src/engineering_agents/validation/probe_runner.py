@@ -1,6 +1,6 @@
 """Behavioural probes, run INSIDE the sandbox: start the application with uvicorn on loopback and send the declared
-HTTP requests. Copied into the workspace archive as .engineering-agents-reports/probe_runner.py; reads probes from argv[1] and
-writes results to argv[2]. Standard library only (plus the application's own dependencies)."""
+HTTP requests. Copied into the workspace archive as .engineering-agents-reports/probe_runner.py; reads probes from
+argv[1] and writes results to argv[2]. Standard library only (plus the application's own dependencies)."""
 
 import json
 import os

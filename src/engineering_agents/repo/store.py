@@ -176,7 +176,14 @@ class RepoStore:
     # -- writing ----------------------------------------------------------------------------------------------------
 
     def commit_tree(
-        self, repo: str, tree: str, parents: list[str], message: str, *, author: str = "engineering-agents", email: str = ""
+        self,
+        repo: str,
+        tree: str,
+        parents: list[str],
+        message: str,
+        *,
+        author: str = "engineering-agents",
+        email: str = "",
     ) -> str:
         args = ["commit-tree", tree]
         for parent in parents:

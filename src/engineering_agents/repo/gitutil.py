@@ -1,7 +1,7 @@
 """A thin, typed wrapper around the git CLI.
 
-Every commit Software Engineering Agents creates goes through :func:`deterministic_env`, so the same tree, message and parents always give the
-same commit SHA (benchmark base commits are reproducible across machines).
+Every commit the system creates goes through :func:`deterministic_env`, so the same tree, message and parents always
+give the same commit SHA (benchmark base commits are reproducible across machines).
 """
 
 from __future__ import annotations
@@ -25,7 +25,9 @@ class GitError(RuntimeError):
         self.stderr = stderr
 
 
-def deterministic_env(author: str = "engineering-agents", email: str = "engineering-agents@localhost", date: str = FIXED_DATE) -> dict[str, str]:
+def deterministic_env(
+    author: str = "engineering-agents", email: str = "engineering-agents@localhost", date: str = FIXED_DATE
+) -> dict[str, str]:
     return {
         "GIT_AUTHOR_NAME": author,
         "GIT_AUTHOR_EMAIL": email,

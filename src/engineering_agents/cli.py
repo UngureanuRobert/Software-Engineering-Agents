@@ -149,7 +149,9 @@ def bench_run(
             from engineering_agents.engine.temporal.client import TemporalDriver
             from engineering_agents.observability.setup import configure_tracing
 
-            configure_tracing(settings, "engineering-agents-bench")  # the workflow spans get their root (StartWorkflow) here
+            configure_tracing(
+                settings, "engineering-agents-bench"
+            )  # the workflow spans get their root (StartWorkflow) here
 
             driver: TaskDriver = await TemporalDriver.connect(settings)
         else:
@@ -355,7 +357,9 @@ def llm_check() -> None:
         typer.echo(result.line())
     if settings.llm_provider == "openai_compat" and settings.openai_tool_mode == "native":
         if any(r.answered and not r.tool_call for r in results):
-            typer.echo("hint: the model answered without a native tool call; try ENGINEERING_AGENTS_OPENAI_TOOL_MODE=json")
+            typer.echo(
+                "hint: the model answered without a native tool call; try ENGINEERING_AGENTS_OPENAI_TOOL_MODE=json"
+            )
     raise typer.Exit(0 if all(r.ok for r in results) else 1)
 
 
@@ -375,7 +379,9 @@ def api(host: str = "0.0.0.0", port: int = 8000) -> None:  # noqa: S104 - contai
     from engineering_agents.observability.setup import configure_logging
 
     configure_logging(get_settings())
-    uvicorn.run("engineering_agents.api.app:create_app", factory=True, host=host, port=port, proxy_headers=True, log_config=None)
+    uvicorn.run(
+        "engineering_agents.api.app:create_app", factory=True, host=host, port=port, proxy_headers=True, log_config=None
+    )
 
 
 @app.command("demo")

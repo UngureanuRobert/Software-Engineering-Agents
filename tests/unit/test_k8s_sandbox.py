@@ -25,7 +25,12 @@ def request(**extra: Any) -> SandboxRequest:
 
 
 def test_job_manifest_is_restricted_and_does_not_pull_every_time() -> None:
-    job = job_manifest("engineering-agents-abc", request(limits=Limits(timeout_s=90)), "reg/engineering-agents-sandbox-shopapi:1.0", "engineering-agents-abc")
+    job = job_manifest(
+        "engineering-agents-abc",
+        request(limits=Limits(timeout_s=90)),
+        "reg/engineering-agents-sandbox-shopapi:1.0",
+        "engineering-agents-abc",
+    )
     spec = job["spec"]["template"]["spec"]
     assert job["spec"]["activeDeadlineSeconds"] == 90 and job["spec"]["backoffLimit"] == 0
     assert spec["automountServiceAccountToken"] is False and spec["restartPolicy"] == "Never"
@@ -90,17 +95,22 @@ class FakeApi:
 def backend(api: FakeApi) -> KubernetesBackend:
     b = KubernetesBackend.__new__(KubernetesBackend)
     b.batch = b.core = api  # type: ignore[assignment]
-    b.namespace, b.image_prefix, b.image_tag, b.pull_policy = "engineering-agents-sandbox", "engineering-agents-sandbox", "1.0", "IfNotPresent"
+    b.namespace, b.image_prefix, b.image_tag, b.pull_policy = (
+        "engineering-agents-sandbox",
+        "engineering-agents-sandbox",
+        "1.0",
+        "IfNotPresent",
+    )
     return b
 
 
 def marker(stream: str, text: str) -> str:
-    return f"\n@@Software Engineering Agents-STREAM {stream} {base64.b64encode(text.encode()).decode()}\n"
+    return f"\n@@AGENTS-STREAM {stream} {base64.b64encode(text.encode()).decode()}\n"
 
 
 def test_backend_result_from_a_job() -> None:
     report = base64.b64encode(b"<testsuite/>").decode()
-    log = marker("stdout", "[]") + marker("stderr", "installing ledgerfmt") + f"@@Software Engineering Agents-COLLECT r.xml {report}\n"
+    log = marker("stdout", "[]") + marker("stderr", "installing ledgerfmt") + f"@@AGENTS-COLLECT r.xml {report}\n"
     api = FakeApi(log, exit_code=1, succeeded=0, failed=1)
     result = backend(api)._run(request(collect=["r.xml"]))
     assert (result.stdout, result.stderr, result.exit_code) == ("[]", "installing ledgerfmt", 1)

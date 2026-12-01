@@ -1,6 +1,7 @@
-# Software Engineering Agents — Autonomous Software Engineering Team
+# Software Engineering Agents
 
-Software Engineering Agents turns an issue into a validated pull-request draft on a real Git repository. A **supervisor** builds and
+An autonomous software engineering team that turns an issue into a validated pull-request draft on a real Git
+repository. A **supervisor** builds and
 adapts a task graph; specialised agents — **intake**, **repository analysis**, **planning**, **implementation**,
 **test engineering**, **failure analysis**, **review**, **security review** — work on it in parallel where they can;
 every edit becomes a commit; every claim is checked by running the code in a **sandbox**; failures are classified

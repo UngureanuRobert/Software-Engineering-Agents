@@ -1,5 +1,6 @@
-"""Software Engineering Agents control API: tasks, live events, approvals and clarifications, diffs, artifacts, traces, transcripts,
-repositories and benchmark runs; health, readiness and metrics; the dashboard is served from the same origin."""
+"""Software Engineering Agents control API: tasks, live events, approvals and clarifications, diffs, artifacts,
+traces, transcripts, repositories and benchmark runs; health, readiness and metrics; the dashboard is served from the
+same origin."""
 
 from __future__ import annotations
 
@@ -180,7 +181,11 @@ def create_app(
             app.state.read_model.close()
 
     app = FastAPI(
-        title="Software Engineering Agents", version=__version__, lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json"
+        title="Software Engineering Agents",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
     )
     app.state.settings = settings
     app.state.engine = engine

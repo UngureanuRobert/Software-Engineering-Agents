@@ -193,7 +193,7 @@ class OpenAICompatProvider(Provider):
         except LLMError as exc:
             # Ollama parses native tool calls server-side; when the model writes a malformed call the server
             # answers 500 ("XML syntax error ..."), and the same request fails the same way again. One retry
-            # through the JSON protocol (the call travels as text and Software Engineering Agents parses it) gets past it.
+            # through the JSON protocol (the call travels as text and is parsed here) gets past it.
             if self.tool_mode == "native" and request.tools and TOOL_PARSE_FAILURE.search(str(exc)):
                 response = await self._complete(request, "json")
                 response.notes.append("the server could not parse a native tool call; this step used the JSON protocol")

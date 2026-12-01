@@ -224,7 +224,11 @@ class Activities:
                 )
                 with tracer.start_as_current_span(
                     f"tool {call.name}",
-                    attributes={"engineering_agents.task_id": inp.task_id, "engineering_agents.node_id": inp.node_id, "engineering_agents.agent": inp.agent},
+                    attributes={
+                        "engineering_agents.task_id": inp.task_id,
+                        "engineering_agents.node_id": inp.node_id,
+                        "engineering_agents.agent": inp.agent,
+                    },
                 ) as span:
                     result = await invoke(spec, ctx, call.arguments)
                     span.set_attribute("engineering_agents.tool.ok", result.ok)
@@ -329,7 +333,8 @@ class Activities:
 
     async def run_checks(self, inp: ChecksIn) -> ChecksOut:
         with tracer.start_as_current_span(
-            f"validate {inp.kind}", attributes={"engineering_agents.task_id": inp.task_id, "engineering_agents.tree": inp.tree}
+            f"validate {inp.kind}",
+            attributes={"engineering_agents.task_id": inp.task_id, "engineering_agents.tree": inp.tree},
         ) as span:
             out = await run_checks(self.rt, inp)
             span.set_attribute("engineering_agents.validation.ok", out.report.ok)

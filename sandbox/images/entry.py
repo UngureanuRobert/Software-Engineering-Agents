@@ -2,7 +2,7 @@
 
 1. If the workspace pins requirements the image does not have (e.g. an upgraded dependency), install exactly those
    lines from the local wheelhouse into /tmp and put them first on PYTHONPATH. Nothing is downloaded.
-2. Run the command (an argv list built by Software Engineering Agents's typed tools) and exit with its status.
+2. Run the command (an argv list built by the typed tools) and exit with its status.
 3. With ENGINEERING_AGENTS_COLLECT_TO_LOG=1 (Kubernetes backend), print requested report files to stdout between markers.
 """
 
@@ -88,13 +88,13 @@ def main(argv: list[str]) -> int:
         stdout += proc.stdout
         stderr += proc.stderr
     out = sys.stdout
-    out.write(f"\n@@Software Engineering Agents-STREAM stdout {base64.b64encode(stdout[:MAX_STREAM]).decode()}\n")
-    out.write(f"\n@@Software Engineering Agents-STREAM stderr {base64.b64encode(stderr[:MAX_STREAM]).decode()}\n")
+    out.write(f"\n@@AGENTS-STREAM stdout {base64.b64encode(stdout[:MAX_STREAM]).decode()}\n")
+    out.write(f"\n@@AGENTS-STREAM stderr {base64.b64encode(stderr[:MAX_STREAM]).decode()}\n")
     for name in filter(None, os.environ.get("ENGINEERING_AGENTS_COLLECT", "").split(",")):
         path = (WORKSPACE / name).resolve()
         if path.is_relative_to(WORKSPACE) and path.is_file():
             data = base64.b64encode(path.read_bytes()[:5_000_000]).decode()
-            out.write(f"\n@@Software Engineering Agents-COLLECT {name} {data}\n")
+            out.write(f"\n@@AGENTS-COLLECT {name} {data}\n")
     out.flush()
     return code
 

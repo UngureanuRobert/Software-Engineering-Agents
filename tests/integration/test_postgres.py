@@ -33,7 +33,9 @@ def store() -> Any:
     """A throwaway schema per run: the tests never touch the tables of the database they connect to."""
     dsn = _dsn()
     if dsn is None:
-        pytest.skip("no PostgreSQL (docker compose up -d engineering-agents-db, or set ENGINEERING_AGENTS_TEST_DATABASE_URL)")
+        pytest.skip(
+            "no PostgreSQL (docker compose up -d engineering-agents-db, or set ENGINEERING_AGENTS_TEST_DATABASE_URL)"
+        )
     import psycopg
 
     from engineering_agents.store.postgres import PostgresStore
