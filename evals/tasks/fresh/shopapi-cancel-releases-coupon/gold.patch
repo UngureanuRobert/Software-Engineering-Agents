@@ -1,0 +1,59 @@
+diff --git a/app/services/coupons.py b/app/services/coupons.py
+index 4ffc2ec..0e49e72 100644
+--- a/app/services/coupons.py
++++ b/app/services/coupons.py
+@@ -61,3 +61,9 @@ def terms(coupon: Coupon) -> CouponTerms:
+ 
+ def redeem(coupon: Coupon) -> None:
+     coupon.redemptions += 1
++
++
++def release(coupon: Coupon) -> None:
++    """Give a redemption back (the order that used the coupon was cancelled); never below zero."""
++    if coupon.redemptions > 0:
++        coupon.redemptions -= 1
+diff --git a/app/services/orders.py b/app/services/orders.py
+index fa6104a..96f741c 100644
+--- a/app/services/orders.py
++++ b/app/services/orders.py
+@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
+ 
+ from app.config import Settings
+ from app.errors import Conflict, NotFound, ValidationFailed
+-from app.models import Order, OrderItem, Product, User
++from app.models import Coupon, Order, OrderItem, Product, User
+ from app.pagination import PageParams, paginate
+ from app.schemas import OrderIn
+ from app.services import audit, coupons, inventory, pricing
+@@ -109,6 +109,10 @@ def cancel_order(db: Session, order_id: int, user: User, *, now: datetime) -> Or
+         raise Conflict(f"a {order.status} order cannot be cancelled", code="not_cancellable")
+     for item in order.items:
+         inventory.release(item.product, item.quantity)
++    if order.coupon_code:
++        coupon = db.get(Coupon, order.coupon_code)
++        if coupon is not None:
++            coupons.release(coupon)
+     order.status = "cancelled"
+     order.cancelled_at = now
+     audit.record(db, actor_id=user.id, action="order.cancelled", entity="order", entity_id=order.id, now=now)
+diff --git a/tests/test_coupons.py b/tests/test_coupons.py
+index 4246c84..d5900fe 100644
+--- a/tests/test_coupons.py
++++ b/tests/test_coupons.py
+@@ -68,6 +68,16 @@ def test_coupon_minimum_subtotal(client: TestClient, admin_headers, auth_headers
+     assert order(client, auth_headers, product.id, 3, coupon="SAVE10").status_code == 201
+ 
+ 
++def test_cancelled_order_gives_the_coupon_back(
++    client: TestClient, admin_headers, auth_headers, make_product
++) -> None:
++    create(client, admin_headers, max_redemptions=1)
++    product = make_product(stock=5)
++    first = order(client, auth_headers, product.id, coupon="SAVE10").json()
++    assert client.post(f"/orders/{first['id']}/cancel", headers=auth_headers).status_code == 200
++    assert order(client, auth_headers, product.id, coupon="SAVE10").status_code == 201
++
++
+ def test_rejected_coupon_does_not_touch_stock(client: TestClient, app, auth_headers, make_product) -> None:
+     from app.models import Product
+ 

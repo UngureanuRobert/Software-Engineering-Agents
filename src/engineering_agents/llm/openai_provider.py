@@ -248,8 +248,10 @@ class OpenAICompatProvider(Provider):
             "model": model,
             "messages": self.convert(system, request.messages, mode),
             "max_tokens": request.max_tokens,
-            "temperature": self.temperature,
+            "temperature": self.temperature if request.temperature is None else request.temperature,
         }
+        if request.seed is not None:
+            kwargs["seed"] = request.seed
         if response_format is not None:
             kwargs["response_format"] = response_format
         if mode == "native" and request.tools and response_format is None:

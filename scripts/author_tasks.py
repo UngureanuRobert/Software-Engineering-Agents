@@ -2,7 +2,7 @@
 
     uv run python scripts/author_tasks.py build [task-id ...]      # regenerate base/gold patches from evals/authoring
     uv run python scripts/author_tasks.py validate [task-id ...]   # harness self-test with the local backend
-    uv run python scripts/author_tasks.py digest                   # print the digests that seal the held-out split
+    uv run python scripts/author_tasks.py digest [heldout|fresh]   # print the digests that seal a held-out split
 
 Each ``evals/authoring/<id>.yaml`` lists exact text edits: ``base`` edits turn the target's main state into the task's
 base state (a bug, an injected comment, a removed test) and ``gold`` edits are the reference solution. An edit is
@@ -137,7 +137,8 @@ def main(argv: list[str]) -> int:
     if command == "validate":
         return asyncio.run(validate(ids))
     if command == "digest":
-        digests = {t.id: task_digest(t.directory) for t in load_tasks(split="heldout")}
+        split = ids[0] if ids else "heldout"
+        digests = {t.id: task_digest(t.directory) for t in load_tasks(split=split)}
         print(json.dumps(digests, indent=2))
         return 0
     print(__doc__)

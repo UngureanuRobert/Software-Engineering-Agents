@@ -1,0 +1,36 @@
+diff --git a/ledgerlib/invoice.py b/ledgerlib/invoice.py
+index 0fff194..61118d8 100644
+--- a/ledgerlib/invoice.py
++++ b/ledgerlib/invoice.py
+@@ -101,6 +101,12 @@ class Invoice:
+     def record_payment(self, amount: Money) -> None:
+         if amount.currency != self.currency:
+             raise CurrencyMismatch("payment currency differs from the invoice currency")
++        if self.status == "void":
++            raise ValueError("a void invoice takes no payment")
++        if amount.amount <= 0:
++            raise InvalidAmount("a payment must be positive")
++        if amount.amount > self.balance().amount:
++            raise InvalidAmount("the payment exceeds the open balance")
+         assert self.paid is not None
+         self.paid = self.paid + amount
+         if not self.balance().amount > 0:
+diff --git a/tests/test_invoice.py b/tests/test_invoice.py
+index 4ae9f0c..4361382 100644
+--- a/tests/test_invoice.py
++++ b/tests/test_invoice.py
+@@ -85,6 +85,14 @@ def test_payments_and_balance(customer: Customer) -> None:
+     assert inv.status == "paid"
+ 
+ 
++def test_overpayment_is_rejected(customer: Customer) -> None:
++    inv = invoice(customer, LineItem("Service", Decimal(1), Money.of("100", "EUR")))
++    with pytest.raises(InvalidAmount):
++        inv.record_payment(Money.of("119.01", "EUR"))
++    assert inv.paid == Money.zero("EUR")
++    assert inv.status == "open"
++
++
+ def test_overdue(customer: Customer) -> None:
+     inv = invoice(customer, LineItem("Service", Decimal(1), Money.of("100", "EUR")))
+     assert not inv.is_overdue(date(2026, 3, 31))

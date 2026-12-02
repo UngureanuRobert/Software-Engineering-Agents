@@ -62,7 +62,7 @@ def _backend(settings: Settings):
 @bench.command("validate")
 def bench_validate(
     ids: list[str] = typer.Argument(None, help="task ids (default: all)"),
-    split: str = typer.Option("all", help="dev | heldout | all"),
+    split: str = typer.Option("all", help="dev | heldout | fresh | all"),
     backend: str = typer.Option(None, help="docker | local | kubernetes"),
     concurrency: int = typer.Option(3),
 ) -> None:
@@ -100,8 +100,9 @@ def bench_validate(
 
 @bench.command("run")
 def bench_run(
-    mode: Mode = typer.Option(Mode.GRAPH, help="graph | linear | single | oracle | noop"),
-    suite: str = typer.Option("dev", help="dev | heldout | all"),
+    mode: Mode = typer.Option(Mode.GRAPH, help="graph | ensemble | linear | single | oracle | noop"),
+    suite: str = typer.Option("dev", help="dev | heldout | fresh | all"),
+    candidates: int = typer.Option(None, help="ensemble mode: engineers per task (default: the setting, 3)"),
     ids: list[str] = typer.Option(None, "--id", help="run only these task ids"),
     runs: int = typer.Option(1, help="runs per task (LLM modes are not deterministic)"),
     concurrency: int = typer.Option(1),
@@ -136,6 +137,8 @@ def bench_run(
         model_fast=settings.model_fast if mode not in (Mode.ORACLE, Mode.NOOP) else "",
         budgets=BudgetLimits(**settings.budgets.model_dump()),
         code_version=_code_version(),
+        candidates=candidates or settings.candidates,
+        sample_temperature=settings.llm_sample_temperature,
     )
     if mode in (Mode.ORACLE, Mode.NOOP):
         from engineering_agents.llm.fake import ScriptedProvider
@@ -293,6 +296,8 @@ def task_run(
         profile=profile,
         demo_inject_fault=demo_fault,
         budgets=BudgetLimits(**settings.budgets.model_dump()),
+        candidates=settings.candidates,
+        sample_temperature=settings.llm_sample_temperature,
     )
 
     async def main() -> None:

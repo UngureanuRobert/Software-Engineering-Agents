@@ -1,0 +1,29 @@
+id: shopapi-cancel-releases-coupon
+repo: shopapi
+split: fresh
+category: cross_module_bug
+title: Cancelling an order does not give its coupon redemption back
+tags:
+- coupons
+- orders
+- cancel
+issue: |
+  A customer used the single-use coupon THANKYOU, then cancelled the order. The coupon still shows one
+  redemption and is rejected as `coupon fully redeemed` on the next order, although the only order that used it no
+  longer exists.
+
+  Cancelling an order (`POST /orders/{id}/cancel`) must give back the redemption of the coupon the order used, so the
+  coupon can be applied again within its `max_redemptions`. Orders without a coupon are cancelled exactly as before; a
+  second cancel is still rejected with `already_cancelled` and must not give the redemption back twice; the count never
+  goes below zero. Keep the coupon rule in the coupons service, next to `redeem()`.
+expected_outcome: resolved
+expected_files:
+- app/services/coupons.py
+- app/services/orders.py
+acceptance:
+- cancelling an order that used a coupon decrements the coupon's redemptions
+- the coupon can be used again within max_redemptions
+- a second cancel is rejected and does not release twice; the count never goes below zero
+- orders without a coupon cancel as before
+hidden_tests:
+- test_coupon_release.py

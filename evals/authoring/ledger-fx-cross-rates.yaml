@@ -1,0 +1,59 @@
+repo: ledgerlib
+gold:
+- file: ledgerlib/fx.py
+  old: |
+    class RateTable:
+        def __init__(self) -> None:
+            self._rates: dict[tuple[str, str], dict[date, Decimal]] = {}
+  new: |
+    class RateTable:
+        def __init__(self, pivot: str = "EUR") -> None:
+            self._rates: dict[tuple[str, str], dict[date, Decimal]] = {}
+            self.pivot = get_currency(pivot).code
+- file: ledgerlib/fx.py
+  old: |2
+            """The rate on ``day``, or the latest one published at most MAX_RATE_AGE_DAYS before it."""
+            base, quote = get_currency(base).code, get_currency(quote).code
+            if base == quote:
+                return Decimal(1)
+            direct = self._lookup(base, quote, day)
+            if direct is not None:
+                return direct
+            inverse = self._lookup(quote, base, day)
+            if inverse is not None:
+                return Decimal(1) / inverse
+            raise MissingRate(f"no {base}/{quote} rate on or up to {MAX_RATE_AGE_DAYS} days before {day}")
+  new: |2
+            """The rate on ``day``, or the latest one published at most MAX_RATE_AGE_DAYS before it; a pair without a
+            rate of its own goes through the pivot currency."""
+            base, quote = get_currency(base).code, get_currency(quote).code
+            if base == quote:
+                return Decimal(1)
+            rate = self._pair(base, quote, day)
+            if rate is not None:
+                return rate
+            if self.pivot not in (base, quote):
+                first = self._pair(base, self.pivot, day)
+                second = self._pair(self.pivot, quote, day)
+                if first is not None and second is not None:
+                    return first * second
+            raise MissingRate(f"no {base}/{quote} rate on or up to {MAX_RATE_AGE_DAYS} days before {day}")
+
+        def _pair(self, base: str, quote: str, day: date) -> Decimal | None:
+            direct = self._lookup(base, quote, day)
+            if direct is not None:
+                return direct
+            inverse = self._lookup(quote, base, day)
+            if inverse is not None:
+                return Decimal(1) / inverse
+            return None
+- file: tests/test_fx.py
+  old: |
+    def test_convert_same_currency_is_identity(table: RateTable) -> None:
+  new: |
+    def test_cross_rate_through_eur(table: RateTable) -> None:
+        # no USD/JPY rate: USD -> EUR (the inverse of EUR/USD), then EUR -> JPY
+        assert convert(Money.of("100", "USD"), "JPY", table, DAY) == Money.of("14968", "JPY")
+
+
+    def test_convert_same_currency_is_identity(table: RateTable) -> None:

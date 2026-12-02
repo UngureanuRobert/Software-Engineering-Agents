@@ -27,6 +27,8 @@ from engineering_agents.engine.messages import (
     ChangeContextOut,
     ChecksIn,
     ChecksOut,
+    CrossCheckIn,
+    CrossCheckOut,
     DeliverIn,
     DeliverOut,
     FaultIn,
@@ -46,9 +48,12 @@ def _profile(state: TaskState) -> str:
     return state.spec.profile or state.spec.repo
 
 
-def _agent_run(state: TaskState, node: Node, prompt: str, scope: ScopeModel | None = None) -> AgentRun:
+def _agent_run(
+    state: TaskState, node: Node, prompt: str, scope: ScopeModel | None = None, temperature: float | None = None
+) -> AgentRun:
     limits = state.spec.budgets
     return AgentRun(
+        temperature=temperature,
         max_llm_calls=max(1, limits.llm_calls - state.usage.llm_calls),
         deadline=state.started_at + timedelta(seconds=limits.wall_clock_s) if state.started_at else None,
         task_id=state.spec.task_id,
@@ -124,14 +129,14 @@ async def _run(ex: Executor, state: TaskState, node: Node) -> NodeResult:
                 profile=_profile(state),
                 kind={NodeKind.BASELINE: "baseline", NodeKind.VALIDATE: "fast"}.get(kind, "full"),
                 base_sha=state.base_sha,
-                tree=state.base_sha if kind == NodeKind.BASELINE else state.head,
+                tree=state.base_sha if kind == NodeKind.BASELINE else (node.target or state.head),
                 baseline=state.baseline,
                 scope_files=scope.files,
                 scope_dirs=scope.dirs,
                 allow_test_changes=bool(state.intake and state.intake.allows_test_changes),
                 require_change=spec.mode != Mode.NOOP,
                 require_fail_to_pass=bool(state.intake is None or state.intake.task_kind not in ("refactor",))
-                and spec.mode in (Mode.GRAPH, Mode.LINEAR),
+                and spec.mode in (Mode.GRAPH, Mode.LINEAR, Mode.ENSEMBLE),
                 probes=state.tests_report.probes if state.tests_report else [],
             ),
             ChecksOut,
@@ -190,6 +195,29 @@ async def _run(ex: Executor, state: TaskState, node: Node) -> NodeResult:
             TreeOut,
         )
         return NodeResult(node_id=node.id, ok=True, tree_out=applied.tree, summary="reference patch applied")
+    if kind == NodeKind.CROSS_CHECK:
+        trees = {c.lane: c.tree for c in state.candidates if c.tree and c.validation and c.validation.ok}
+        trees = {lane: tree for lane, tree in trees.items() if lane not in state.rejected_candidates}
+        crossed = await ex.call(
+            "cross_check",
+            CrossCheckIn(
+                task_id=task_id,
+                repo=spec.repo,
+                profile=_profile(state),
+                base_sha=state.base_sha,
+                tests_tree=state.blind_tree,
+                candidates=trees,
+            ),
+            CrossCheckOut,
+        )
+        return NodeResult(
+            node_id=node.id,
+            ok=True,
+            output=crossed.model_dump(mode="json"),
+            summary=f"{len(crossed.informative)} of {len(crossed.tests)} independent tests fail on the base",
+            usage=Usage(sandbox_runs=crossed.sandbox_runs, sandbox_seconds=crossed.sandbox_seconds),
+            tree_out=state.head,
+        )
     if kind == NodeKind.SET_ASIDE_TESTS:  # the test ids are the node's instructions, one per line
         tests = [line for line in node.instructions.splitlines() if line.strip()]
         out = await ex.call(
@@ -209,21 +237,25 @@ async def _run(ex: Executor, state: TaskState, node: Node) -> NodeResult:
 
     # ---- agent nodes ----
     context: dict[str, Any] = {}
-    if kind in (NodeKind.INTAKE, NodeKind.ANALYZE, NodeKind.SINGLE_AGENT):
+    if kind in (NodeKind.INTAKE, NodeKind.ANALYZE, NodeKind.SINGLE_AGENT) or (
+        kind == NodeKind.ENGINEER and not node.instructions
+    ):
         repo_ctx = await ex.call(
             "repo_context",
             RepoContextIn(task_id=task_id, repo=spec.repo, tree=state.base_sha, issue=spec.issue),
             RepoContextOut,
         )
         context = repo_ctx.model_dump()
-    if kind in (NodeKind.REVIEW, NodeKind.SECURITY_REVIEW, NodeKind.ANALYZE_FAILURE):
+    if kind in (NodeKind.REVIEW, NodeKind.SECURITY_REVIEW, NodeKind.ANALYZE_FAILURE) or (
+        kind == NodeKind.ENGINEER and node.instructions
+    ):
         change = await ex.call(
             "change_context",
             ChangeContextIn(
                 task_id=task_id,
                 repo=spec.repo,
                 base=state.base_sha,
-                head=state.head,
+                head=node.target if kind == NodeKind.ENGINEER else state.head,
                 security=kind == NodeKind.SECURITY_REVIEW,
             ),
             ChangeContextOut,
@@ -286,6 +318,11 @@ async def _run(ex: Executor, state: TaskState, node: Node) -> NodeResult:
         result = _result(node, outcome, {"verdict": outcome.output} if outcome.ok else {})
         result.tree_out = state.head
         return result
+    if kind == NodeKind.ENGINEER:
+        candidate = state.candidate(node.lane)
+        temperature = candidate.temperature if candidate is not None else None
+        outcome = await run_agent(ex, _agent_run(state, node, prompt, ScopeModel(unrestricted=True), temperature))
+        return _result(node, outcome, {"candidate": outcome.output} if outcome.ok else {})
     if kind == NodeKind.SINGLE_AGENT:
         outcome = await run_agent(ex, _agent_run(state, node, prompt, ScopeModel(unrestricted=True)))
         return _result(node, outcome, {"engineer": outcome.output} if outcome.ok else {})

@@ -1,0 +1,36 @@
+id: shopapi-product-ean
+repo: shopapi
+split: fresh
+category: database_change
+title: Optional, unique EAN-13 barcode on products (new column + migration)
+tags:
+- database
+- migration
+- approval
+- products
+issue: |
+  The new warehouse scanners identify products by their EAN-13 barcode. Add an optional `ean` to products:
+
+  - it can be given when a product is created (`POST /products`) or updated (`PATCH /products/{id}`) and is part of the
+    product representation (`null` when not set);
+  - an EAN is exactly 13 digits; anything else is rejected with 422;
+  - an EAN belongs to one product only: creating or updating a product with an EAN that another product already has is
+    rejected with 409 and the error code `ean_taken` (saving a product with its own EAN is fine);
+  - store it in a new nullable, unique `ean` column on `products`, added by Alembic migration revision `0003` (revising
+    `0002`) with a working `downgrade()`; the migrated schema must keep matching the models.
+
+  Schema changes need a maintainer's approval before they are delivered.
+expected_outcome: resolved
+expected_files:
+- app/models.py
+- app/schemas.py
+- app/services/catalog.py
+approvals:
+- schema_migration
+acceptance:
+- ean optional on create and update, returned (null when unset)
+- exactly 13 digits, else 422
+- 'unique: another product''s EAN -> 409 ean_taken; a product''s own EAN is fine'
+- nullable unique column via migration 0003 (down 0002) with downgrade; schema matches models
+hidden_tests:
+- test_product_ean.py

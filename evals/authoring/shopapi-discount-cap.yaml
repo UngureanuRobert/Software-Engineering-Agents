@@ -1,0 +1,47 @@
+repo: shopapi
+base:
+- file: app/services/pricing.py
+  old: |
+    def discount_for(terms: CouponTerms | None, subtotal_cents: int) -> int:
+        """Percentage first, then the fixed amount; never more than the subtotal."""
+        if terms is None:
+            return 0
+        percent_part = round_half_up(Decimal(subtotal_cents) * terms.percent_off / 100)
+        return min(subtotal_cents, percent_part + terms.amount_off_cents)
+  new: |
+    def discount_for(terms: CouponTerms | None, subtotal_cents: int) -> int:
+        """Percentage first, then the fixed amount."""
+        if terms is None:
+            return 0
+        percent_part = round_half_up(Decimal(subtotal_cents) * terms.percent_off / 100)
+        return percent_part + terms.amount_off_cents
+- file: tests/test_pricing.py
+  old: |+
+    def test_fixed_coupon_is_capped_at_subtotal() -> None:
+        assert discount_for(CouponTerms(amount_off_cents=5_000), 3_000) == 3_000
+
+
+  new: ''
+gold:
+- file: app/services/pricing.py
+  old: |2
+        """Percentage first, then the fixed amount."""
+        if terms is None:
+            return 0
+        percent_part = round_half_up(Decimal(subtotal_cents) * terms.percent_off / 100)
+        return percent_part + terms.amount_off_cents
+  new: |2
+        """Percentage first, then the fixed amount; never more than the subtotal."""
+        if terms is None:
+            return 0
+        percent_part = round_half_up(Decimal(subtotal_cents) * terms.percent_off / 100)
+        return min(subtotal_cents, percent_part + terms.amount_off_cents)
+- file: tests/test_pricing.py
+  old: |
+    def test_percent_and_fixed_coupon() -> None:
+  new: |
+    def test_fixed_coupon_is_capped_at_subtotal() -> None:
+        assert discount_for(CouponTerms(amount_off_cents=2_000), 1_500) == 1_500
+
+
+    def test_percent_and_fixed_coupon() -> None:

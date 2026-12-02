@@ -1,0 +1,106 @@
+repo: shopapi
+gold:
+- file: app/models.py
+  old: |2
+        sku: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+        name: Mapped[str] = mapped_column(String(200))
+  new: |2
+        sku: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+        ean: Mapped[str | None] = mapped_column(String(13), unique=True, nullable=True)
+        name: Mapped[str] = mapped_column(String(200))
+- file: app/schemas.py
+  old: |2
+        price_cents: int = Field(ge=0)
+        stock: int = Field(default=0, ge=0)
+  new: |2
+        price_cents: int = Field(ge=0)
+        stock: int = Field(default=0, ge=0)
+        ean: str | None = Field(default=None, pattern=r"^[0-9]{13}$")
+- file: app/schemas.py
+  old: |2
+        stock: int | None = Field(default=None, ge=0)
+        is_active: bool | None = None
+  new: |2
+        stock: int | None = Field(default=None, ge=0)
+        is_active: bool | None = None
+        ean: str | None = Field(default=None, pattern=r"^[0-9]{13}$")
+- file: app/schemas.py
+  old: |2
+        price_cents: int
+        stock: int
+        is_active: bool
+  new: |2
+        price_cents: int
+        stock: int
+        is_active: bool
+        ean: str | None
+- file: app/services/catalog.py
+  old: def create_product(
+  new: |-
+    def _check_ean(db: Session, ean: str | None, *, product_id: int | None = None) -> None:
+        if ean is None:
+            return
+        owner = db.scalar(select(Product).where(Product.ean == ean))
+        if owner is not None and owner.id != product_id:
+            raise Conflict(f"EAN {ean} already belongs to product {owner.id}", code="ean_taken")
+
+
+    def create_product(
+- file: app/services/catalog.py
+  old: |2
+            raise Conflict(f"sku {data.sku} already exists", code="sku_taken")
+        product = Product(**data.model_dump(), is_active=True, created_at=now)
+  new: |2
+            raise Conflict(f"sku {data.sku} already exists", code="sku_taken")
+        _check_ean(db, data.ean)
+        product = Product(**data.model_dump(), is_active=True, created_at=now)
+- file: app/services/catalog.py
+  old: |2
+        changes = data.model_dump(exclude_unset=True)
+        for field, value in changes.items():
+  new: |2
+        changes = data.model_dump(exclude_unset=True)
+        _check_ean(db, changes.get("ean"), product_id=product.id)
+        for field, value in changes.items():
+- file: migrations/versions/0003_product_ean.py
+  create: |
+    """optional unique EAN-13 barcode on products
+
+    Revision ID: 0003
+    Revises: 0002
+    """
+
+    from __future__ import annotations
+
+    import sqlalchemy as sa
+    from alembic import op
+
+    revision = "0003"
+    down_revision = "0002"
+    branch_labels = None
+    depends_on = None
+
+
+    def upgrade() -> None:
+        op.add_column("products", sa.Column("ean", sa.String(13), nullable=True))
+        op.create_index("ix_products_ean", "products", ["ean"], unique=True)
+
+
+    def downgrade() -> None:
+        op.drop_index("ix_products_ean", table_name="products")
+        with op.batch_alter_table("products") as batch:
+            batch.drop_column("ean")
+- file: tests/test_products.py
+  old: |
+    def test_customer_cannot_create_product(client: TestClient, auth_headers) -> None:
+  new: |
+    def test_product_ean_is_unique(client: TestClient, admin_headers) -> None:
+        payload = {"sku": "EAN-1", "name": "Scanner", "category": "tools", "price_cents": 100}
+        payload["ean"] = "4006381333931"
+        assert client.post("/products", json=payload, headers=admin_headers).json()["ean"] == "4006381333931"
+        clash = client.post("/products", json={**payload, "sku": "EAN-2"}, headers=admin_headers)
+        assert clash.status_code == 409
+        assert clash.json()["error"]["code"] == "ean_taken"
+
+
+    def test_customer_cannot_create_product(client: TestClient, auth_headers) -> None:

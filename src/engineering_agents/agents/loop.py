@@ -35,7 +35,7 @@ from engineering_agents.llm.coerce import coerce_for, example_for
 from engineering_agents.llm.types import Message, ToolCall
 
 MAX_TEXT_NUDGES = 2
-EDITING_AGENTS = {"implementation", "test_engineer", "engineer"}  # their work is the tree, not the report
+EDITING_AGENTS = {"implementation", "test_engineer", "engineer", "candidate"}  # their work is the tree, not the report
 WRAP_UP_STEPS = 4  # the agent is warned this many steps before its limit
 FORCE_AFTER_INVALID = 2  # rejected finish calls in a row before the answer is constrained to the schema
 MAX_FORCED_ATTEMPTS = 2  # constrained answers that may fail before the node stops spending model calls
@@ -89,6 +89,7 @@ class AgentRun(BaseModel):
     max_steps: int | None = None
     max_tool_calls: int = 120
     max_llm_calls: int | None = Field(default=None, description="what is left of the task's model call budget")
+    temperature: float | None = Field(default=None, description="None: the configured temperature")
     deadline: datetime | None = Field(default=None, description="when the task's wall clock budget ends")
 
 
@@ -173,6 +174,7 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
                 finish_description=agent.finish_description,
                 role=agent.role,
                 force_finish=force,
+                temperature=run.temperature,
             )
         )
         usage = usage.add(out.usage)

@@ -194,6 +194,42 @@ function Requirements({ state }: { state: TaskState }) {
         ) : (
           <p className="muted">Intake has not run yet.</p>
         )}
+        {state.candidates?.length ? (
+          <>
+            <h2>Candidate changes</h2>
+            <p className="muted small">
+              Engineers worked independently; tests written from the specification by another agent rank the changes that
+              passed validation.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Candidate</th>
+                  <th>Validation</th>
+                  <th>Independent tests</th>
+                  <th>Repairs</th>
+                </tr>
+              </thead>
+              <tbody>
+                {state.candidates.map((c) => {
+                  const informative = state.blind_informative ?? [];
+                  const passed = c.blind_passed.filter((t) => informative.includes(t)).length;
+                  return (
+                    <tr key={c.lane}>
+                      <td>
+                        <code>{c.lane}</code>
+                        {c.lane === state.chosen ? " (chosen)" : ""}
+                      </td>
+                      <td>{c.validation ? (c.validation.ok ? "passed" : "failed") : c.tree ? "not run" : "no change"}</td>
+                      <td>{informative.length ? `${passed} / ${informative.length}` : "—"}</td>
+                      <td>{c.repairs}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </>
+        ) : null}
         {state.plan ? (
           <>
             <h2>Plan</h2>

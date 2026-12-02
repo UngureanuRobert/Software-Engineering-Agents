@@ -52,6 +52,8 @@ class BenchConfig(BaseModel):
     model_strong: str = ""
     model_fast: str = ""
     budgets: BudgetLimits = Field(default_factory=BudgetLimits, description="per-task budgets, the same for every task")
+    candidates: int = Field(default=3, description="ensemble mode: engineers per task")
+    sample_temperature: float = Field(default=0.7, description="ensemble mode: temperature of every engineer but one")
     code_version: str = Field(
         default="", description="git commit of Software Engineering Agents the run used (+dirty if uncommitted)"
     )
@@ -166,6 +168,33 @@ def _is_infrastructure(exc: Exception) -> bool:
     )
 
 
+async def evaluate_candidates(
+    task: TaskSpec, state: TaskState, store: RepoStore, sandbox: SandboxBackend, result: TaskResult
+) -> None:
+    """Ensemble mode, for analysis only: the hidden tests on every candidate change, delivered or not."""
+    if task.expected_outcome != "resolved" or not state.candidates:
+        return
+    for candidate in state.candidates:
+        entry: dict[str, Any] = {
+            "lane": candidate.lane,
+            "temperature": candidate.temperature,
+            "valid": bool(candidate.validation and candidate.validation.ok),
+            "repairs": candidate.repairs,
+            "chosen": candidate.lane == state.chosen,
+            "rejected": candidate.lane in state.rejected_candidates,
+            "independent_passed": len(set(candidate.blind_passed) & set(state.blind_informative)),
+            "independent_total": len(state.blind_informative),
+            "note": candidate.note[:200],
+        }
+        if candidate.tree:
+            archive = store.archive(state.spec.repo, candidate.tree)
+            _, hidden = await run_pytest(
+                sandbox, task, archive, selection=(HIDDEN_DIR,), with_hidden=True, label=f"eval-{candidate.lane}"
+            )
+            entry.update(hidden_passed=hidden.passed, hidden_total=hidden.total)
+        result.candidates.append(entry)
+
+
 def describe(task: TaskSpec, state: TaskState, store: RepoStore, result: TaskResult) -> None:
     result.outcome = state.outcome.value if state.outcome else None
     result.outcome_reason = state.outcome_reason[:1000]
@@ -248,18 +277,22 @@ def save(run: BenchRun, path: Path) -> None:
 # development tasks, 3 at a time), linear 26 and single 13 (8 held-out tasks, 6 at a time). About 80 % of the
 # concurrency was effective. Other models and GPUs differ: the estimate is a warning before renting, not a promise.
 MEASURED_MINUTES = {Mode.GRAPH: 63.0, Mode.LINEAR: 26.0, Mode.SINGLE: 13.0}
+# Not measured yet: three engineers of single-agent size and the test agent sharing the model's slots, then validation,
+# the cross-check and review. Replaced by the measured value after the first run.
+ESTIMATED_MINUTES = {Mode.ENSEMBLE: 35.0}
 
 
 def estimate(mode: Mode, jobs: int, concurrency: int, price_per_hour: float = 0.0) -> str:
-    minutes = MEASURED_MINUTES.get(mode)
+    minutes = MEASURED_MINUTES.get(mode, ESTIMATED_MINUTES.get(mode))
     if minutes is None or jobs == 0:
         return ""
+    source = "from the A40 runs with qwen3-coder:30b" if mode in MEASURED_MINUTES else "guessed, not measured yet"
     parallel = max(1.0, min(concurrency, jobs) * 0.8)
     hours = jobs * minutes / 60 / parallel
     cost = f", about ${hours * price_per_hour:.2f} at ${price_per_hour:g}/h" if price_per_hour else ""
     return (
         f"estimate: {jobs} {mode.value} task(s) x ~{minutes:g} min, {concurrency} at a time: about {hours:.1f} h"
-        f"{cost} (from the A40 runs with qwen3-coder:30b)"
+        f"{cost} ({source})"
     )
 
 
@@ -340,6 +373,8 @@ async def run_benchmark(
                     oracle_patch=task.gold_patch.read_text(encoding="utf-8") if task.gold_patch else None,
                     oracle_outcome=task.expected_outcome,
                     budgets=config.budgets,
+                    candidates=config.candidates,
+                    sample_temperature=config.sample_temperature,
                 )
                 remaining = None if deadline is None else max(1.0, deadline - time.monotonic())
                 try:
@@ -357,6 +392,7 @@ async def run_benchmark(
                     return
                 describe(task, state, store, result)
                 await evaluate(task, state, store, sandbox, result)
+                await evaluate_candidates(task, state, store, sandbox, result)
             except Exception as exc:  # noqa: BLE001 - one broken task must not stop the run
                 if _is_infrastructure(exc):
                     interruption.append(f"{task.id}: {type(exc).__name__}: {exc}"[:500])

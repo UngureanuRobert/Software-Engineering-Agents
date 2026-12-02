@@ -1,0 +1,110 @@
+diff --git a/app/routers/products.py b/app/routers/products.py
+index 0c71715..4ee4a86 100644
+--- a/app/routers/products.py
++++ b/app/routers/products.py
+@@ -8,7 +8,7 @@ from app.config import Settings
+ from app.deps import get_current_user, get_db, get_settings, require_admin
+ from app.models import Product, Review, User
+ from app.pagination import Page, page_count, page_params
+-from app.schemas import ProductIn, ProductOut, ProductUpdate, ReviewIn, ReviewOut
++from app.schemas import ProductIn, ProductOut, ProductUpdate, RestockIn, ReviewIn, ReviewOut
+ from app.services import catalog
+ 
+ router = APIRouter(prefix="/products", tags=["products"])
+@@ -74,6 +74,14 @@ def archive_product(
+     return Response(status_code=status.HTTP_204_NO_CONTENT)
+ 
+ 
++@router.post("/{product_id}/restock", response_model=ProductOut)
++def restock_product(
++    product_id: int, data: RestockIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)
++) -> Product:
++    product = catalog.get_product(db, product_id, include_inactive=True)
++    return catalog.restock_product(db, product, data.quantity, actor=admin, now=clock.now())
++
++
+ @router.get("/{product_id}/reviews", response_model=list[ReviewOut])
+ def list_reviews(product_id: int, db: Session = Depends(get_db)) -> list[Review]:
+     return catalog.list_reviews(db, catalog.get_product(db, product_id))
+diff --git a/app/schemas.py b/app/schemas.py
+index 795e034..2344688 100644
+--- a/app/schemas.py
++++ b/app/schemas.py
+@@ -64,6 +64,10 @@ class ProductUpdate(BaseModel):
+     is_active: bool | None = None
+ 
+ 
++class RestockIn(BaseModel):
++    quantity: int = Field(ge=1, le=10_000)
++
++
+ class ProductOut(ORM):
+     id: int
+     sku: str
+diff --git a/app/services/catalog.py b/app/services/catalog.py
+index f39923f..e6948c6 100644
+--- a/app/services/catalog.py
++++ b/app/services/catalog.py
+@@ -10,7 +10,7 @@ from app.errors import Conflict, NotFound, ValidationFailed
+ from app.models import Product, Review, User
+ from app.pagination import PageParams, paginate
+ from app.schemas import ProductIn, ProductUpdate, ReviewIn
+-from app.services import audit
++from app.services import audit, inventory
+ 
+ SORTS: dict[str, UnaryExpression[Any]] = {
+     "id": Product.id.asc(),
+@@ -113,6 +113,20 @@ def archive_product(db: Session, product: Product, *, actor: User, now: datetime
+     )
+ 
+ 
++def restock_product(db: Session, product: Product, quantity: int, *, actor: User, now: datetime) -> Product:
++    inventory.restock(product, quantity)
++    audit.record(
++        db,
++        actor_id=actor.id,
++        action="product.restocked",
++        entity="product",
++        entity_id=product.id,
++        now=now,
++        details=f"quantity={quantity}",
++    )
++    return product
++
++
+ def add_review(db: Session, product: Product, user: User, data: ReviewIn, *, now: datetime) -> Review:
+     existing = db.scalar(select(Review).where(Review.product_id == product.id, Review.user_id == user.id))
+     if existing is not None:
+diff --git a/app/services/inventory.py b/app/services/inventory.py
+index e488f19..4cf7be6 100644
+--- a/app/services/inventory.py
++++ b/app/services/inventory.py
+@@ -16,3 +16,10 @@ def release(product: Product, quantity: int) -> None:
+     if quantity < 1:
+         raise ValueError("quantity must be positive")
+     product.stock += quantity
++
++
++def restock(product: Product, quantity: int) -> None:
++    """Incoming goods: add to the stock, whatever orders reserved in the meantime."""
++    if quantity < 1:
++        raise ValueError("quantity must be positive")
++    product.stock += quantity
+diff --git a/tests/test_products.py b/tests/test_products.py
+index 24895f9..06f4b6f 100644
+--- a/tests/test_products.py
++++ b/tests/test_products.py
+@@ -106,6 +106,13 @@ def test_admin_updates_product(client: TestClient, admin_headers, catalog) -> No
+     assert response.json()["name"] == "Clean Code"
+ 
+ 
++def test_admin_restocks_product(client: TestClient, admin_headers, catalog) -> None:
++    before = catalog[1].stock
++    response = client.post(f"/products/{catalog[1].id}/restock", json={"quantity": 5}, headers=admin_headers)
++    assert response.status_code == 200
++    assert response.json()["stock"] == before + 5
++
++
+ def test_archive_product(client: TestClient, admin_headers, catalog) -> None:
+     assert client.delete(f"/products/{catalog[2].id}", headers=admin_headers).status_code == 204
+     assert client.get(f"/products/{catalog[2].id}").status_code == 404

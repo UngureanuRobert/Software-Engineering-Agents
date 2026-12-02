@@ -51,6 +51,7 @@ class LLMStepInput(BaseModel):
     force_finish: bool = Field(
         default=False, description="only `finish` is offered and the answer is constrained to its schema"
     )
+    temperature: float | None = Field(default=None, description="None: the configured temperature")
 
 
 class LLMStepOutput(BaseModel):

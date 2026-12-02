@@ -1,0 +1,29 @@
+id: shopapi-product-restock
+repo: shopapi
+split: fresh
+category: feature
+title: Add stock to a product without overwriting it
+tags:
+- inventory
+- admin
+- audit
+issue: |
+  The warehouse adds incoming stock with `PATCH /products/{id}` and a new `stock` value, which overwrites
+  whatever orders reserved in the meantime.
+
+  Add `POST /products/{id}/restock` with the body `{"quantity": n}`, for administrators only: it adds `n` to the
+  product's stock and returns the product. `quantity` must be between 1 and 10000 (anything else: 422). Unknown
+  products give 404; archived products can be restocked too. Customers get 403. Every restock writes an audit record
+  with the action `product.restocked` and the quantity in its details. Keep the stock arithmetic in the inventory
+  service, like reserving and releasing stock.
+expected_outcome: resolved
+expected_files:
+- app/routers/products.py
+- app/services/catalog.py
+- app/services/inventory.py
+acceptance:
+- POST /products/{id}/restock adds quantity to stock and returns the product (admins only, 403 otherwise)
+- quantity 1..10000, else 422; unknown product 404; archived products can be restocked
+- an audit record product.restocked with the quantity in details
+hidden_tests:
+- test_restock.py

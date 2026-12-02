@@ -34,6 +34,22 @@ def pr_body(state: TaskState) -> str:
         ]
         lines += [f"- `{t}`" for t in state.set_aside_tests]
         lines.append("")
+    chosen = state.candidate(state.chosen) if state.chosen else None
+    if chosen is not None:
+        valid = [c for c in state.candidates if c.validation is not None and c.validation.ok]
+        lines += [
+            "### How this change was chosen",
+            "",
+            f"{len(state.candidates)} engineers resolved the issue independently; {len(valid)} change(s) passed "
+            f"validation. This is `{chosen.lane}`.",
+        ]
+        if state.blind_informative:
+            passed = sum(1 for t in state.blind_informative if t in chosen.blind_passed)
+            lines.append(
+                f"Independent tests written from the specification (not included in the change): {passed} of "
+                f"{len(state.blind_informative)} pass on it; {len(state.blind_suspect)} fail on every candidate."
+            )
+        lines.append("")
     if state.plan is not None:
         lines += ["### Plan", ""]
         lines += [f"- **{s.id}** ({s.kind}): {s.goal}" for s in state.plan.subtasks]

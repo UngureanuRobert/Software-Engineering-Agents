@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from engineering_agents.domain.models import NodeKind, Subtask, TaskState
+from engineering_agents.domain.models import Mode, NodeKind, Subtask, TaskState
 from engineering_agents.orchestrator.supervisor import failures_summary, findings_summary
 
 
@@ -133,8 +133,22 @@ def build_prompt(state: TaskState, kind: NodeKind, node_id: str, context: dict[s
             )
             checks.append(f"Static findings: {'; '.join(report.static_findings) or 'none'}")
             checks.append(f"Diff flags: {'; '.join(report.diff_flags) or 'none'}")
-        if state.tests_report is not None:
+        if state.tests_report is not None and state.spec.mode != Mode.ENSEMBLE:
             checks.append("Criteria -> tests: " + json.dumps(state.tests_report.criteria_map))
+        chosen = state.candidate(state.chosen) if state.chosen else None
+        if chosen is not None and state.blind_informative:
+            missed = [t for t in state.blind_informative if t not in chosen.blind_passed]
+            checks.append(
+                f"Independent tests (written from the specification by another agent, not part of this change): "
+                f"{len(state.blind_informative) - len(missed)} of {len(state.blind_informative)} pass"
+                + (f"; failing: {', '.join(missed[:10])}" if missed else "")
+                + (
+                    f" ({len(state.blind_suspect)} of them fail on every candidate implementation, so they may be "
+                    "wrong themselves)"
+                    if state.blind_suspect
+                    else ""
+                )
+            )
         parts += [
             issue_block(state),
             criteria_block(state),
@@ -147,6 +161,20 @@ def build_prompt(state: TaskState, kind: NodeKind, node_id: str, context: dict[s
             parts.append(
                 "Previous review findings (check they were addressed):\n" + findings_summary(state.review.findings)
             )
+    elif kind == NodeKind.ENGINEER:
+        parts += [issue_block(state), criteria_block(state), repo_map_block(state)]
+        if node.instructions:
+            parts += [
+                "This is your change so far (against the base commit):",
+                fence("your change (diff)", context.get("diff", ""), 30_000),
+                fence("what to fix", node.instructions, 16_000),
+            ]
+        else:
+            parts += [
+                "Resolve this issue in the repository: change the code, add tests for every acceptance criterion, "
+                "run them.",
+                fence("repository overview", context.get("overview", "")),
+            ]
     elif kind == NodeKind.SINGLE_AGENT:
         parts += [
             "Resolve this issue in the repository: change the code, add tests, run them.",

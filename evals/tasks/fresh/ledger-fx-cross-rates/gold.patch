@@ -1,0 +1,63 @@
+diff --git a/ledgerlib/fx.py b/ledgerlib/fx.py
+index db4ab3a..a6ba266 100644
+--- a/ledgerlib/fx.py
++++ b/ledgerlib/fx.py
+@@ -17,8 +17,9 @@ MAX_RATE_AGE_DAYS = 7
+ 
+ 
+ class RateTable:
+-    def __init__(self) -> None:
++    def __init__(self, pivot: str = "EUR") -> None:
+         self._rates: dict[tuple[str, str], dict[date, Decimal]] = {}
++        self.pivot = get_currency(pivot).code
+ 
+     def add_rate(self, base: str, quote: str, day: date, rate: Decimal | int | str) -> None:
+         value = to_decimal(rate)
+@@ -38,17 +39,29 @@ class RateTable:
+         return None
+ 
+     def rate(self, base: str, quote: str, day: date) -> Decimal:
+-        """The rate on ``day``, or the latest one published at most MAX_RATE_AGE_DAYS before it."""
++        """The rate on ``day``, or the latest one published at most MAX_RATE_AGE_DAYS before it; a pair without a
++        rate of its own goes through the pivot currency."""
+         base, quote = get_currency(base).code, get_currency(quote).code
+         if base == quote:
+             return Decimal(1)
++        rate = self._pair(base, quote, day)
++        if rate is not None:
++            return rate
++        if self.pivot not in (base, quote):
++            first = self._pair(base, self.pivot, day)
++            second = self._pair(self.pivot, quote, day)
++            if first is not None and second is not None:
++                return first * second
++        raise MissingRate(f"no {base}/{quote} rate on or up to {MAX_RATE_AGE_DAYS} days before {day}")
++
++    def _pair(self, base: str, quote: str, day: date) -> Decimal | None:
+         direct = self._lookup(base, quote, day)
+         if direct is not None:
+             return direct
+         inverse = self._lookup(quote, base, day)
+         if inverse is not None:
+             return Decimal(1) / inverse
+-        raise MissingRate(f"no {base}/{quote} rate on or up to {MAX_RATE_AGE_DAYS} days before {day}")
++        return None
+ 
+ 
+ def convert(money: Money, to: str, table: RateTable, day: date) -> Money:
+diff --git a/tests/test_fx.py b/tests/test_fx.py
+index 0833046..d026565 100644
+--- a/tests/test_fx.py
++++ b/tests/test_fx.py
+@@ -58,6 +58,11 @@ def test_convert_to_zero_decimal_currency(table: RateTable) -> None:
+     assert convert(Money.of("10.00", "EUR"), "JPY", table, DAY) == Money.of("1624", "JPY")
+ 
+ 
++def test_cross_rate_through_eur(table: RateTable) -> None:
++    # no USD/JPY rate: USD -> EUR (the inverse of EUR/USD), then EUR -> JPY
++    assert convert(Money.of("100", "USD"), "JPY", table, DAY) == Money.of("14968", "JPY")
++
++
+ def test_convert_same_currency_is_identity(table: RateTable) -> None:
+     money = Money.of("10.123", "EUR")
+     assert convert(money, "EUR", table, DAY) is money

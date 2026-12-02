@@ -29,7 +29,7 @@ from engineering_agents.analysis.static import (
     relativize,
 )
 from engineering_agents.domain.models import Failure, FailureClass, StageResult, ValidationReport
-from engineering_agents.engine.messages import ChecksIn, ChecksOut
+from engineering_agents.engine.messages import ChecksIn, ChecksOut, CrossCheckIn, CrossCheckOut
 from engineering_agents.sandbox.base import REPORTS_DIR, Limits, SandboxRequest, SandboxResult
 from engineering_agents.sandbox.commands import (
     JUNIT_PATH,
@@ -466,3 +466,79 @@ async def _validate(c: Checker) -> ChecksOut:
         sandbox_seconds=round(c.seconds, 2),
     )
     return ChecksOut(ran=True, report=validation)
+
+
+COLLECTION_FAILURE = "collection failure"
+
+
+async def cross_check(rt: Runtime, inp: CrossCheckIn) -> CrossCheckOut:
+    """Ensemble mode: run the independent tests (written from the specification) on the base commit and on every
+    candidate change. Each run gets the test files exactly as their author wrote them on top of that tree, so a
+    candidate's own version of a shared test module does not interfere (orchestrator/selection.py uses the result)."""
+    store = rt.store
+    overlay: dict[str, bytes] = {}
+    for change in store.changed_files(inp.repo, inp.base_sha, inp.tests_tree):
+        if change.path.endswith(".py") and is_test_file(change.path):
+            content = store.read_file(inp.repo, inp.tests_tree, change.path)
+            if content is not None:
+                overlay[change.path] = content
+    selection = tuple(sorted(p for p in overlay if Path(p).name != "conftest.py"))
+    if not selection or not inp.candidates:
+        return CrossCheckOut()
+    assert rt.sandbox is not None, "no sandbox backend configured"
+    sandbox = rt.sandbox
+    usage = {"runs": 0, "seconds": 0.0}
+
+    async def run(tree: str, label: str) -> TestReport:
+        result = await sandbox.run(
+            SandboxRequest(
+                profile=inp.profile,
+                argv=pytest_cmd(selection),
+                archive=store.archive(inp.repo, tree),
+                collect=[JUNIT_PATH],
+                extra_files=overlay,
+                limits=Limits(timeout_s=300),
+                label=f"{inp.task_id}/{label}",
+            )
+        )
+        usage["runs"] += 1
+        usage["seconds"] += result.duration_s
+        return parse_junit(result.collected.get(JUNIT_PATH))
+
+    lanes = sorted(inp.candidates)
+    reports = await asyncio.gather(
+        run(inp.base_sha, "cross-check-base"), *(run(inp.candidates[lane], f"cross-check-{lane}") for lane in lanes)
+    )
+    on_base, by_lane = reports[0], dict(zip(lanes, reports[1:], strict=True))
+
+    def collected(report: TestReport) -> set[str]:
+        return {
+            c.nodeid for c in report.cases if c.message != COLLECTION_FAILURE and c.nodeid.split("::")[0] in selection
+        }
+
+    tests = collected(on_base).union(*(collected(r) for r in by_lane.values()))
+    candidates: dict[str, dict[str, object]] = {}
+    for lane, report in by_lane.items():
+        passed = sorted(tests & report.passed_ids())
+        failed = sorted(tests - set(passed))
+        broken = {c.file: c.text or c.message for c in report.failing() if c.message == COLLECTION_FAILURE}
+        messages: dict[str, str] = {}
+        for case in report.failing():
+            if case.nodeid in tests:
+                messages[case.nodeid] = (case.message or case.text)[:300]
+        for test in failed:
+            module = test.split("::")[0]
+            if test not in messages and module in broken:
+                messages[test] = ("the test module cannot be imported: " + broken[module])[:300]
+        candidates[lane] = {
+            "passed": passed,
+            "failed": failed,
+            "messages": {k: messages[k] for k in failed[:20] if k in messages},
+        }
+    return CrossCheckOut(
+        tests=sorted(tests),
+        informative=sorted(tests - on_base.passed_ids()),
+        candidates=candidates,
+        sandbox_runs=int(usage["runs"]),
+        sandbox_seconds=round(float(usage["seconds"]), 2),
+    )

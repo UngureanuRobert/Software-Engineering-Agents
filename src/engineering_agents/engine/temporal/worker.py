@@ -35,7 +35,7 @@ AGENT_ACTIVITIES = {
     "record_events",
     "cleanup",
 }
-SANDBOX_ACTIVITIES = {"run_checks", "tool_call"}
+SANDBOX_ACTIVITIES = {"run_checks", "cross_check", "tool_call"}
 
 
 HEARTBEAT_EVERY_S = 10.0

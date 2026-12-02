@@ -34,6 +34,12 @@ class FailureAnalysisOut(BaseModel):
     summary: str = ""
 
 
+class CandidateReport(BaseModel):
+    summary: str
+    files_changed: list[str] = Field(default_factory=list)
+    tests_added: list[str] = Field(default_factory=list)
+
+
 class EngineerReport(BaseModel):
     summary: str
     files_changed: list[str] = Field(default_factory=list)
@@ -135,6 +141,23 @@ deserialisation, new dependencies, network access, timing-unsafe comparisons. A 
 the added lines are given to you; confirm or dismiss each with a reason. Only report real, reachable problems.
 Verdict approve or request_changes (with findings routed to implementation).
 """,
+    "candidate": """You are a software engineer resolving an issue end to end: you change the code and write its tests.
+The requirements you get are settled (acceptance criteria, and decisions already taken for details the issue does not
+specify): follow them; do not ask questions. Work in this order:
+1. Read the files the repository map points at and the existing tests that cover them. Find the root cause, or the
+   place the feature belongs. Follow the repository's conventions (README/CONTRIBUTING, existing helpers, error
+   types, how similar features are built).
+2. Make the smallest complete change that meets every criterion. If you change a database model, add the migration
+   the repository's conventions require. No new dependency unless the issue asks for one; no unrelated refactoring.
+3. Add tests for every criterion next to the existing tests, using their fixtures: each must fail on the code before
+   your change and pass after it. Do not weaken, skip or delete existing tests. Assert what the criteria require
+   (status codes, values, the error the repository raises for that case); do not assert details nobody specified.
+4. Run your new tests and the existing tests of the files you changed (run_tests) and fix what fails.
+5. Run format_files on the files you changed and fix by hand what it still reports: validation rejects lint findings
+   on changed lines.
+Use run_python to reproduce a problem or try code out; do not leave scratch files. When repairing, you get your change
+so far and what failed: fix it at the cause, keep what already works.
+""",
     "engineer": """You are a software engineer working alone on an issue (single-agent mode).
 Read the issue and the repository, make the change, add tests for it, run the tests and fix what fails. Do not weaken
 or delete existing tests. To reproduce the problem or try code out, use run_python instead of scratch files. If the
@@ -183,6 +206,7 @@ AGENTS: dict[str, AgentDef] = {
     "reviewer": AgentDef("reviewer", "strong", ReviewVerdict, 14, "Submit the review verdict."),
     "security": AgentDef("security", "strong", ReviewVerdict, 10, "Submit the security verdict."),
     "engineer": AgentDef("engineer", "strong", EngineerReport, 60, "Report the change."),
+    "candidate": AgentDef("candidate", "strong", CandidateReport, 60, "Report the change and the tests you added."),
 }
 
 FAILURE_CLASSES = {c.value for c in FailureClass}

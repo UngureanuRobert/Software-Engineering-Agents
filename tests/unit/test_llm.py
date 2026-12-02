@@ -289,3 +289,61 @@ def test_constrained_answers_require_every_field() -> None:
     subtask = schema["$defs"]["Subtask"]
     assert set(subtask["required"]) == set(subtask["properties"])
     assert finish_schema(Plan).get("required", []) != schema["required"]  # the model's own schema is unchanged
+
+
+async def test_a_sampled_step_sends_its_temperature_and_seed() -> None:
+    # ensemble mode: the first engineer runs at the configured temperature, the others sample, each step reproducibly
+    import json as _json
+
+    from engineering_agents.llm.types import LLMRequest, Message
+
+    seen: list[dict] = []
+
+    def server(request):  # type: ignore[no-untyped-def]
+        body = _json.loads(request.content)
+        seen.append(body)
+        return _chat_reply(body, "done")
+
+    provider = _openai_provider(server)
+    await provider.complete(LLMRequest(system="s", messages=[Message(role="user", content="u")]))
+    await provider.complete(
+        LLMRequest(system="s", messages=[Message(role="user", content="u")], temperature=0.7, seed=1234)
+    )
+    assert seen[0]["temperature"] == 0.0 and "seed" not in seen[0]
+    assert seen[1]["temperature"] == 0.7 and seen[1]["seed"] == 1234
+
+
+async def test_the_step_activity_derives_a_stable_seed_for_sampled_steps(tmp_path: Path) -> None:
+    from engineering_agents.config import Settings
+    from engineering_agents.engine.activities import Activities
+    from engineering_agents.engine.protocol import LLMStepInput, TranscriptStart
+    from engineering_agents.engine.runtime import build_runtime
+    from engineering_agents.llm.fake import ScriptedProvider, finish
+    from engineering_agents.llm.types import Message
+    from engineering_agents.sandbox.local import LocalBackend
+
+    provider = ScriptedProvider(default=finish(summary="s"))
+    settings = Settings(data_dir=tmp_path, sandbox_backend="local")
+    acts = Activities(build_runtime(settings, provider=provider, sandbox=LocalBackend(allow=True)))
+    for node, temperature in (("N1", None), ("N2", 0.7), ("N3", 0.7)):
+        transcript = f"t/{node}"
+        await acts.transcript_start(
+            TranscriptStart(transcript_id=transcript, messages=[Message(role="user", content="u")])
+        )
+        await acts.llm_step(
+            LLMStepInput(
+                task_id="t",
+                node_id=node,
+                agent="candidate",
+                transcript_id=transcript,
+                seq=1,
+                tools=[],
+                finish_schema={"type": "object"},
+                finish_description="d",
+                temperature=temperature,
+            )
+        )
+    greedy, first, second = provider.calls
+    assert greedy.temperature is None and greedy.seed is None
+    assert first.temperature == second.temperature == 0.7
+    assert first.seed is not None and second.seed is not None and first.seed != second.seed

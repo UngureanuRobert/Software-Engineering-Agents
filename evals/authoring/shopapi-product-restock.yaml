@@ -1,0 +1,81 @@
+repo: shopapi
+gold:
+- file: app/schemas.py
+  old: |
+    class ProductOut(ORM):
+  new: |
+    class RestockIn(BaseModel):
+        quantity: int = Field(ge=1, le=10_000)
+
+
+    class ProductOut(ORM):
+- file: app/services/inventory.py
+  old: |
+    def release(product: Product, quantity: int) -> None:
+        if quantity < 1:
+            raise ValueError("quantity must be positive")
+        product.stock += quantity
+  new: |
+    def release(product: Product, quantity: int) -> None:
+        if quantity < 1:
+            raise ValueError("quantity must be positive")
+        product.stock += quantity
+
+
+    def restock(product: Product, quantity: int) -> None:
+        """Incoming goods: add to the stock, whatever orders reserved in the meantime."""
+        if quantity < 1:
+            raise ValueError("quantity must be positive")
+        product.stock += quantity
+- file: app/services/catalog.py
+  old: |
+    from app.services import audit
+  new: |
+    from app.services import audit, inventory
+- file: app/services/catalog.py
+  old: def add_review(
+  new: |-
+    def restock_product(db: Session, product: Product, quantity: int, *, actor: User, now: datetime) -> Product:
+        inventory.restock(product, quantity)
+        audit.record(
+            db,
+            actor_id=actor.id,
+            action="product.restocked",
+            entity="product",
+            entity_id=product.id,
+            now=now,
+            details=f"quantity={quantity}",
+        )
+        return product
+
+
+    def add_review(
+- file: app/routers/products.py
+  old: |
+    from app.schemas import ProductIn, ProductOut, ProductUpdate, ReviewIn, ReviewOut
+  new: |
+    from app.schemas import ProductIn, ProductOut, ProductUpdate, RestockIn, ReviewIn, ReviewOut
+- file: app/routers/products.py
+  old: '@router.get("/{product_id}/reviews", response_model=list[ReviewOut])'
+  new: |-
+    @router.post("/{product_id}/restock", response_model=ProductOut)
+    def restock_product(
+        product_id: int, data: RestockIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)
+    ) -> Product:
+        product = catalog.get_product(db, product_id, include_inactive=True)
+        return catalog.restock_product(db, product, data.quantity, actor=admin, now=clock.now())
+
+
+    @router.get("/{product_id}/reviews", response_model=list[ReviewOut])
+- file: tests/test_products.py
+  old: |
+    def test_archive_product(client: TestClient, admin_headers, catalog) -> None:
+  new: |
+    def test_admin_restocks_product(client: TestClient, admin_headers, catalog) -> None:
+        before = catalog[1].stock
+        response = client.post(f"/products/{catalog[1].id}/restock", json={"quantity": 5}, headers=admin_headers)
+        assert response.status_code == 200
+        assert response.json()["stock"] == before + 5
+
+
+    def test_archive_product(client: TestClient, admin_headers, catalog) -> None:

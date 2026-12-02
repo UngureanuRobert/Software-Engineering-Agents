@@ -36,6 +36,7 @@ AGENT_TOOLS: dict[str, set[str]] = {
     "reviewer": READ,
     "security": READ,
     "engineer": READ | EDIT | {"run_tests", "run_lint", "run_typecheck", "run_python", "add_dependency"},
+    "candidate": READ | EDIT | {"run_tests", "run_lint", "run_typecheck", "run_python", "add_dependency"},
 }
 
 DEPENDENCY_FILES = ("requirements*.txt", "*/requirements*.txt")

@@ -1,0 +1,47 @@
+repo: shopapi
+gold:
+- file: app/services/coupons.py
+  old: |
+    def redeem(coupon: Coupon) -> None:
+        coupon.redemptions += 1
+  new: |
+    def redeem(coupon: Coupon) -> None:
+        coupon.redemptions += 1
+
+
+    def release(coupon: Coupon) -> None:
+        """Give a redemption back (the order that used the coupon was cancelled); never below zero."""
+        if coupon.redemptions > 0:
+            coupon.redemptions -= 1
+- file: app/services/orders.py
+  old: |
+    from app.models import Order, OrderItem, Product, User
+  new: |
+    from app.models import Coupon, Order, OrderItem, Product, User
+- file: app/services/orders.py
+  old: |2
+        for item in order.items:
+            inventory.release(item.product, item.quantity)
+        order.status = "cancelled"
+  new: |2
+        for item in order.items:
+            inventory.release(item.product, item.quantity)
+        if order.coupon_code:
+            coupon = db.get(Coupon, order.coupon_code)
+            if coupon is not None:
+                coupons.release(coupon)
+        order.status = "cancelled"
+- file: tests/test_coupons.py
+  old: def test_rejected_coupon_does_not_touch_stock(
+  new: |-
+    def test_cancelled_order_gives_the_coupon_back(
+        client: TestClient, admin_headers, auth_headers, make_product
+    ) -> None:
+        create(client, admin_headers, max_redemptions=1)
+        product = make_product(stock=5)
+        first = order(client, auth_headers, product.id, coupon="SAVE10").json()
+        assert client.post(f"/orders/{first['id']}/cancel", headers=auth_headers).status_code == 200
+        assert order(client, auth_headers, product.id, coupon="SAVE10").status_code == 201
+
+
+    def test_rejected_coupon_does_not_touch_stock(

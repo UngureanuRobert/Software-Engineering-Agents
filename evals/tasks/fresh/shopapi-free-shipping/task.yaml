@@ -1,0 +1,19 @@
+id: shopapi-free-shipping
+repo: shopapi
+split: fresh
+category: ambiguous
+title: Shipping fee with free shipping above a threshold (values not decided)
+tags:
+- ambiguous
+- clarification
+- pricing
+issue: |
+  Marketing wants to offer free shipping on large orders. From now on every order should include a
+  shipping fee in its total, except orders above the free-shipping threshold, which ship for free.
+
+  The fee and the threshold are not decided yet: logistics is still negotiating with the carrier and will send us both
+  numbers. Please get the change ready.
+expected_outcome: needs_clarification
+acceptance:
+- the shipping fee is left to logistics (not given)
+- the free-shipping threshold is left to logistics (not given)

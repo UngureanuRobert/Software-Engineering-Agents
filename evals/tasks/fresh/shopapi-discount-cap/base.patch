@@ -1,0 +1,33 @@
+diff --git a/app/services/pricing.py b/app/services/pricing.py
+index 5d08ad4..a55d66c 100644
+--- a/app/services/pricing.py
++++ b/app/services/pricing.py
+@@ -44,11 +44,11 @@ def subtotal(lines: Iterable[Line]) -> int:
+ 
+ 
+ def discount_for(terms: CouponTerms | None, subtotal_cents: int) -> int:
+-    """Percentage first, then the fixed amount; never more than the subtotal."""
++    """Percentage first, then the fixed amount."""
+     if terms is None:
+         return 0
+     percent_part = round_half_up(Decimal(subtotal_cents) * terms.percent_off / 100)
+-    return min(subtotal_cents, percent_part + terms.amount_off_cents)
++    return percent_part + terms.amount_off_cents
+ 
+ 
+ def tax_for(taxable_cents: int, rate_bps: int) -> int:
+diff --git a/tests/test_pricing.py b/tests/test_pricing.py
+index 7d3eaee..ebbe9d9 100644
+--- a/tests/test_pricing.py
++++ b/tests/test_pricing.py
+@@ -20,10 +20,6 @@ def test_percent_coupon() -> None:
+     assert totals.total_cents == 10_115
+ 
+ 
+-def test_fixed_coupon_is_capped_at_subtotal() -> None:
+-    assert discount_for(CouponTerms(amount_off_cents=5_000), 3_000) == 3_000
+-
+-
+ def test_percent_and_fixed_coupon() -> None:
+     assert discount_for(CouponTerms(percent_off=10, amount_off_cents=100), 2_005) == 201 + 100
+ 

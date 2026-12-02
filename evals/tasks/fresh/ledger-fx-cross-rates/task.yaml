@@ -1,0 +1,31 @@
+id: ledger-fx-cross-rates
+repo: ledgerlib
+split: fresh
+category: feature
+title: Convert between two non-EUR currencies through EUR
+tags:
+- fx
+- rates
+issue: |
+  Treasury only publishes exchange rates against EUR (EUR/GBP, EUR/JPY, ...), so converting GBP to JPY with
+  `convert()` raises `MissingRate` today.
+
+  When a pair has neither a direct nor an inverse rate, `RateTable.rate()` must derive it through EUR:
+  rate(A, B) = rate(A, EUR) x rate(EUR, B). Each of the two legs is looked up the usual way (direct or inverse, the
+  rate of the day or the latest one at most 7 days older). A direct or inverse rate for the pair itself still takes
+  precedence over the derived one, and if either leg is missing `MissingRate` is raised as before. `convert()` keeps
+  rounding once, at the end, half-even.
+
+  EUR is our pivot, but other teams use USD: make the pivot a constructor argument, `RateTable(pivot="EUR")`, with EUR
+  as the default.
+expected_outcome: resolved
+expected_files:
+- ledgerlib/fx.py
+acceptance:
+- pairs without a direct or inverse rate are derived through the pivot (default EUR)
+- each leg uses the usual lookup (direct/inverse, up to 7 days old)
+- a direct or inverse rate for the pair wins over the derived one; a missing leg raises MissingRate
+- conversion rounds once, half-even
+- RateTable(pivot=...) selects the pivot
+hidden_tests:
+- test_cross_rates.py

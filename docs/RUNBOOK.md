@@ -81,6 +81,17 @@ bash scripts/gpu_bench.sh <env file> all qwen3-coder-30b
 Phases: `check`, `smoke` (one real task, up to an hour), `intake` (the intake alone on the development tasks),
 `dev` (graph on the 24 development tasks), `heldout` (graph, linear and single on the 8 held-out tasks), `review` (the
 review benchmark with the model as judge), `all`.
+
+Ensemble mode ([ADR-012](adr/012-ensemble-of-independent-engineers.md)) has its own plan:
+```bash
+bash scripts/gpu_bench.sh <env file> ensemble qwen3-coder-30b
+```
+`ensemble-smoke` (one development task), `ensemble-dev` (the 24 development tasks), `ensemble-fresh` (the 8 fresh
+held-out tasks, then the single agent on them as the baseline). An ensemble task runs three engineers and the test
+agent at the same time, so the script runs (slots + 3) / 4 tasks at once. Give it room in the env file:
+`ENGINEERING_AGENTS_BUDGET_LLM_CALLS=480`, `ENGINEERING_AGENTS_BUDGET_SANDBOX_RUNS=250`,
+`ENGINEERING_AGENTS_BUDGET_TOKENS=9000000`, `ENGINEERING_AGENTS_BUDGET_TOOL_CALLS=900` (the run file records the budgets). Run nothing else heavy on the laptop's
+Docker meanwhile: a task validates three changes and cross-checks them in parallel sandboxes.
 Logs in `.agents/logs/`. Keep the laptop awake and on power for the whole run: if it sleeps, the tunnel drops and the
 pod is billed while nothing runs.
 

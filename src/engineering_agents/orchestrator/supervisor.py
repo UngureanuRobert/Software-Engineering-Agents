@@ -16,6 +16,7 @@ from engineering_agents.analysis.testedit import function_of
 from engineering_agents.domain.models import (
     AGENT_FOR_NODE,
     Approval,
+    Candidate,
     Delivery,
     Failure,
     FailureClass,
@@ -36,6 +37,7 @@ from engineering_agents.domain.models import (
     ValidationReport,
 )
 from engineering_agents.engine.protocol import Signals
+from engineering_agents.orchestrator import selection
 from engineering_agents.orchestrator.clarify import settle_clarification
 from engineering_agents.orchestrator.planning import fallback_plan, in_dependency_order, validate_plan
 
@@ -92,6 +94,7 @@ def _add(
     subtask: str | None = None,
     lane: str = "main",
     instructions: str = "",
+    target: str = "",
 ) -> Node:
     node = Node(
         id=f"N{state.next_node}-{kind.value}",
@@ -101,6 +104,7 @@ def _add(
         subtask_id=subtask,
         lane=lane,
         instructions=instructions,
+        target=target,
     )
     state.next_node += 1
     state.nodes.append(node)
@@ -157,7 +161,7 @@ def start(state: TaskState, now: datetime) -> TaskState:
     state.round_start_head = state.head
     mode = state.spec.mode
     _add(state, NodeKind.BASELINE)
-    if mode in (Mode.GRAPH, Mode.LINEAR):
+    if mode in (Mode.GRAPH, Mode.LINEAR, Mode.ENSEMBLE):
         _add(state, NodeKind.INTAKE)
         state.phase = "intake"
     elif mode == Mode.SINGLE:
@@ -238,12 +242,24 @@ def _advance(state: TaskState, now: datetime) -> Command:
         questions = state.intake.questions if state.intake else []
         return _finish(state, Outcome.NEEDS_CLARIFICATION, "; ".join(questions) or "the issue needs clarification")
     if phase == "analyze":
+        if mode == Mode.ENSEMBLE:
+            return _candidates_round(state)
         if mode == Mode.LINEAR:
             state.plan = fallback_plan(state.intake, state.repo_map, state.packages)
             return _build(state, state.plan)
         return _go(state, "plan", NodeKind.PLAN)
     if phase == "plan":
         return _after_plan(state)
+    if phase == "candidates":
+        return _after_candidates(state)
+    if phase == "candidate_validation":
+        return _after_candidate_validation(state)
+    if phase == "cross_check":
+        return _select(state)
+    if phase == "fix_head":
+        return _after_head_fix(state)
+    if phase == "check_head":
+        return _after_head_check(state)
     if phase == "build":
         round_nodes = [state.node(n) for n in state.round_nodes]
         if round_nodes and all(n.status != NodeStatus.SUCCEEDED for n in round_nodes):
@@ -293,7 +309,7 @@ def _advance(state: TaskState, now: datetime) -> Command:
             state, Outcome.ESCALATED, f"the disputed test could not be set aside: {node.error if node else ''}"
         )
     if phase == "review":
-        return _after_review(state)
+        return _after_review_ensemble(state) if mode == Mode.ENSEMBLE else _after_review(state)
     if phase == "approval":
         pending = [a for a in state.approvals if a.status == "pending"]
         if pending:
@@ -310,6 +326,14 @@ def _advance(state: TaskState, now: datetime) -> Command:
         report = state.full_validation
         if report is not None and report.ok:
             return _go(state, "deliver", NodeKind.DELIVER)
+        if mode == Mode.ENSEMBLE and report is not None:
+            failures = [f for f in report.failures if f.classification not in IGNORED] or report.failures
+            return _repair_chosen(
+                state,
+                "full",
+                "Validation in a clean environment failed. Fix it at the cause:\n" + failures_summary(failures),
+                "the clean-environment validation still fails",
+            )
         if mode in (Mode.SINGLE, Mode.ORACLE) or report is None:
             failed = state.last(NodeKind.FULL_VALIDATION)
             detail = failures_summary(report.failures, 3) if report else f"no report: {failed.error if failed else ''}"
@@ -541,7 +565,7 @@ def _review(state: TaskState) -> RunNodes:
     state.review = None
     state.security = None
     nodes = [_add(state, NodeKind.REVIEW)]
-    if state.spec.mode == Mode.GRAPH and _needs_security_review(state):
+    if state.spec.mode in (Mode.GRAPH, Mode.ENSEMBLE) and _needs_security_review(state):
         nodes.append(_add(state, NodeKind.SECURITY_REVIEW))
     return RunNodes(nodes)
 
@@ -592,6 +616,206 @@ def _after_review(state: TaskState) -> Command:
     )
 
 
+# ---- ensemble mode -------------------------------------------------------------------------------------------------
+
+CANDIDATE_REPAIRS = 2  # repair rounds per candidate while none of them is valid
+REPAIR_WIDTH = 2  # candidates repaired at the same time (the most promising ones)
+HEAD_FIXES = 2  # repairs of the chosen change (review findings, clean-environment failures) before the next candidate
+
+
+def _candidates_round(state: TaskState) -> RunNodes:
+    """Every engineer resolves the issue on its own, from the base commit; the Test Engineering agent writes tests from
+    the specification at the same time, without seeing any implementation (orchestrator/selection.py)."""
+    state.phase = "candidates"
+    nodes = []
+    for i in range(1, state.spec.candidates + 1):
+        lane = f"candidate-{i}"
+        temperature = None if i == 1 else state.spec.sample_temperature
+        state.candidates.append(Candidate(lane=lane, temperature=temperature))
+        nodes.append(_add(state, NodeKind.ENGINEER, lane=lane, target=state.base_sha))
+    nodes.append(_add(state, NodeKind.WRITE_TESTS, lane="tests", target=state.base_sha))
+    return RunNodes(nodes)
+
+
+def _after_candidates(state: TaskState) -> Command:
+    todo = [c for c in state.candidates if c.tree and (c.validation is None or c.validation.tree != c.tree)]
+    if todo:
+        state.phase = "candidate_validation"
+        return RunNodes([_add(state, NodeKind.VALIDATE, lane=c.lane, target=c.tree) for c in todo])
+    return _after_candidate_validation(state)
+
+
+def _after_candidate_validation(state: TaskState) -> Command:
+    if selection.valid_candidates(state):
+        if state.blind_tree and state.blind_tree != state.base_sha:
+            return _go(state, "cross_check", NodeKind.CROSS_CHECK)
+        return _select(state)
+    order = {c.lane: i for i, c in enumerate(state.candidates)}
+    repairable = [c for c in state.candidates if c.tree and c.validation is not None and c.repairs < CANDIDATE_REPAIRS]
+    repairable.sort(key=lambda c: (selection.blocking_count(c), order[c.lane]))
+    if not repairable:
+        tried = [c for c in state.candidates if c.validation is not None]
+        if not tried:
+            notes = "; ".join(f"{c.lane}: {c.note}" for c in state.candidates if c.note)
+            return _finish(state, Outcome.ESCALATED, f"no engineer produced a change ({notes or 'no edits'})")
+        best = min(tried, key=lambda c: (selection.blocking_count(c), order[c.lane]))
+        detail = failures_summary(best.validation.failures, 3) if best.validation else ""
+        return _finish(state, Outcome.ESCALATED, f"no candidate change passed validation (best: {best.lane})\n{detail}")
+    state.phase = "candidates"
+    state.usage.repairs += 1
+    nodes = []
+    for c in repairable[:REPAIR_WIDTH]:
+        c.repairs += 1
+        report = c.validation
+        assert report is not None
+        failures = [f for f in report.failures if f.classification not in IGNORED] or report.failures
+        nodes.append(
+            _add(
+                state,
+                NodeKind.ENGINEER,
+                lane=c.lane,
+                target=c.tree,
+                instructions="Validation of your change failed. Fix it at the cause:\n" + failures_summary(failures),
+            )
+        )
+    return RunNodes(nodes)
+
+
+def _adopt(state: TaskState, candidate: Candidate) -> None:
+    state.chosen = candidate.lane
+    state.head = candidate.tree
+    state.validation = candidate.validation
+    state.lanes = {}
+    state.review = None
+    state.security = None
+    state.head_fixes = 0
+    state.fallback_tree = ""
+    state.fallback_validation = None
+
+
+def _select(state: TaskState) -> Command:
+    ranked = selection.ranking(state)
+    if not ranked:
+        return _finish(state, Outcome.ESCALATED, "no valid candidate change is left")
+    valid = [c for c, _ in ranked]
+    state.blind_suspect = sorted(set(state.blind_informative) - set(selection.credible_tests(state, valid)))
+    chosen = ranked[0][0]
+    _adopt(state, chosen)
+    missed = selection.missed_credible(state, chosen)
+    if missed and not state.blind_repair_done:
+        # another independent implementation passes tests this one fails: the engineer reads them against the issue
+        state.blind_repair_done = True
+        state.fallback_tree, state.fallback_validation = chosen.tree, chosen.validation
+        lines = []
+        for test in missed[:8]:
+            message = chosen.blind_messages.get(test, "")
+            lines.append(f"- {test}: {message}" if message else f"- {test}")
+        return _fix_head(
+            state,
+            "blind",
+            "These tests were written from the specification by another engineer, who did not see your code. They "
+            "fail on your change, while another independent implementation passes them:\n"
+            + "\n".join(lines)
+            + "\nRead each test against the issue and the acceptance criteria. Where it expects what the criteria "
+            "require, your code is wrong: fix it. Where it asserts something the criteria do not require, leave your "
+            "code as it is. These tests are not in your workspace; do not copy them.",
+        )
+    return _review(state)
+
+
+def _fix_head(state: TaskState, why: str, instructions: str) -> RunNodes:
+    state.head_fix = why
+    if why != "blind":
+        state.head_fixes += 1
+    return _go(state, "fix_head", NodeKind.ENGINEER, lane=state.chosen, target=state.head, instructions=instructions)
+
+
+def _after_head_fix(state: TaskState) -> Command:
+    node = state.last(NodeKind.ENGINEER)
+    if node is None or node.status != NodeStatus.SUCCEEDED or node.tree_out == node.tree_in:
+        error = f": {node.error}" if node is not None and node.error else ""
+        return _head_fix_failed(state, f"the engineer changed nothing{error}")
+    return _go(state, "check_head", NodeKind.VALIDATE)
+
+
+def _after_head_check(state: TaskState) -> Command:
+    report = state.validation
+    if report is not None and report.ok and report.tree == state.head:
+        candidate = state.candidate(state.chosen)
+        if candidate is not None:
+            candidate.validation = report
+        state.fallback_tree, state.fallback_validation = "", None
+        return _review(state)
+    detail = failures_summary(report.failures, 3) if report else "validation produced no report"
+    return _head_fix_failed(state, detail)
+
+
+def _head_fix_failed(state: TaskState, detail: str) -> Command:
+    candidate = state.candidate(state.chosen)
+    if state.head_fix == "blind" and state.fallback_tree:
+        # the repair did not give a valid change: keep the change as it was before the independent tests were read
+        state.head = state.fallback_tree
+        state.validation = state.fallback_validation
+        if candidate is not None:
+            candidate.tree = state.fallback_tree
+            candidate.validation = state.fallback_validation
+        state.fallback_tree, state.fallback_validation = "", None
+        return _review(state)
+    report = state.validation
+    if report is not None and not report.ok and report.tree == state.head and state.head_fixes < HEAD_FIXES:
+        failures = [f for f in report.failures if f.classification not in IGNORED] or report.failures
+        return _fix_head(
+            state,
+            state.head_fix,
+            "Validation of your change failed. Fix it at the cause:\n" + failures_summary(failures),
+        )
+    return _next_candidate(state, f"its repair ({state.head_fix}) failed: {detail}")
+
+
+def _repair_chosen(state: TaskState, why: str, instructions: str, exhausted: str) -> Command:
+    if state.head_fixes >= HEAD_FIXES:
+        return _next_candidate(state, exhausted)
+    return _fix_head(state, why, instructions)
+
+
+def _next_candidate(state: TaskState, reason: str) -> Command:
+    """The chosen change cannot be delivered: the next valid candidate, if any, is reviewed instead."""
+    state.rejected_candidates.append(state.chosen)
+    ranked = selection.ranking(state)
+    if not ranked:
+        return _finish(state, Outcome.ESCALATED, f"{state.chosen}: {reason}; no other valid candidate")
+    _adopt(state, ranked[0][0])
+    return _review(state)
+
+
+def _after_review_ensemble(state: TaskState) -> Command:
+    review, security = state.review, state.security
+    review_node = state.last(NodeKind.REVIEW)
+    if review is None:
+        return _finish(state, Outcome.ESCALATED, f"review failed: {review_node.error if review_node else ''}")
+    security_node = state.last(NodeKind.SECURITY_REVIEW)
+    if security is None and security_node is not None and security_node.status == NodeStatus.FAILED:
+        return _finish(state, Outcome.ESCALATED, f"security review failed: {security_node.error}")
+    verdicts = [review] + ([security] if security else [])
+    if all(v.verdict == "approve" for v in verdicts):
+        return _approvals_or_full(state)
+    if any(v.verdict == "reject" for v in verdicts):
+        reasons = "; ".join(v.summary for v in verdicts if v.verdict == "reject")
+        return _next_candidate(state, f"the reviewer rejected it: {reasons}")
+    state.usage.review_rounds += 1
+    findings = [f for v in verdicts for f in v.findings if f.severity in ("blocker", "major", "minor")]
+    if not findings:
+        return _approvals_or_full(state)
+    return _repair_chosen(
+        state,
+        "review",
+        "The reviewers asked for these changes:\n"
+        + findings_summary(findings)
+        + "\nMake them, keep what already works, and update your tests where the change needs it.",
+        "the reviewers still ask for changes",
+    )
+
+
 def _approvals_or_full(state: TaskState) -> Command:
     report = state.validation
     needed = report.approvals_needed if report else []
@@ -633,7 +857,7 @@ def mark_running(state: TaskState, nodes: list[Node], now: datetime) -> None:
     for node in nodes:
         node.status = NodeStatus.RUNNING
         node.started_at = now
-        node.tree_in = (
+        node.tree_in = node.target or (
             state.lanes.get(node.lane, state.head)
             if node.kind in (NodeKind.IMPLEMENT, NodeKind.WRITE_TESTS)
             else state.head
@@ -686,6 +910,8 @@ def apply(state: TaskState, result: NodeResult, now: datetime) -> list[Event]:
             events.append(Event("fault_injected", {"node": node.id, "detail": out.get("fault_detail", "")}))
         if kind == NodeKind.WRITE_TESTS and out.get("tests_report"):
             state.tests_report = TestReportOut.model_validate(out["tests_report"])
+        if kind == NodeKind.WRITE_TESTS and state.spec.mode == Mode.ENSEMBLE and result.ok:
+            state.blind_tree = node.tree_out
         if kind == NodeKind.SINGLE_AGENT and out.get("engineer"):
             report = out["engineer"]
             if report.get("needs_clarification"):
@@ -709,6 +935,59 @@ def apply(state: TaskState, result: NodeResult, now: datetime) -> list[Event]:
             state.merge_conflicts = list(out.get("conflicts", [])) or ["(unknown)"]
             state.head = out.get("partial_head", state.head)
             state.lanes = {}
+    elif kind == NodeKind.ENGINEER:
+        candidate = state.candidate(node.lane)
+        if candidate is not None:
+            candidate.nodes.append(node.id)
+            if result.ok and node.tree_out and node.tree_out != node.tree_in:
+                candidate.tree = node.tree_out
+            elif not result.ok and not candidate.tree:
+                candidate.note = result.error[:300]
+            if state.chosen == node.lane and candidate.tree:
+                state.head = candidate.tree
+    elif kind == NodeKind.VALIDATE and node.lane.startswith("candidate-") and state.candidate(node.lane) is not None:
+        candidate = state.candidate(node.lane)
+        assert candidate is not None
+        if out.get("report"):
+            candidate.validation = ValidationReport.model_validate(out["report"])
+        else:  # no report: the candidate counts as failing, so it is not validated again and again
+            candidate.validation = ValidationReport(
+                tree=node.target,
+                kind="fast",
+                ok=False,
+                failures=[Failure(fingerprint="no-report", stage="validate", message=result.error[:500])],
+            )
+        checked = candidate.validation
+        events.append(
+            Event(
+                "validation",
+                {
+                    "kind": checked.kind,
+                    "ok": checked.ok,
+                    "tree": checked.tree,
+                    "lane": node.lane,
+                    "failing": checked.failing_tests[:20],
+                },
+            )
+        )
+    elif kind == NodeKind.CROSS_CHECK:
+        if result.ok:
+            state.blind_informative = list(out.get("informative", []))
+            for lane, res in dict(out.get("candidates", {})).items():
+                candidate = state.candidate(lane)
+                if candidate is not None:
+                    candidate.blind_passed = list(res.get("passed", []))
+                    candidate.blind_failed = list(res.get("failed", []))
+                    candidate.blind_messages = dict(res.get("messages", {}))
+        events.append(
+            Event(
+                "candidates_ranked",
+                {
+                    "independent_tests": len(state.blind_informative),
+                    "ranking": [{"lane": c.lane, "credible_passed": n} for c, n in selection.ranking(state)],
+                },
+            )
+        )
     elif kind in (NodeKind.VALIDATE, NodeKind.FULL_VALIDATION) and out.get("report"):
         report = ValidationReport.model_validate(out["report"])
         # count validation rounds, not occurrences: the same rule broken on three lines of one file shares a

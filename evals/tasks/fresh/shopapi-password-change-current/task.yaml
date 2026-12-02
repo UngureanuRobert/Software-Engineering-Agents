@@ -1,0 +1,29 @@
+id: shopapi-password-change-current
+repo: shopapi
+split: fresh
+category: security
+title: Changing the password does not ask for the current one
+tags:
+- auth
+- account takeover
+issue: |
+  Anyone holding a stolen access token can change the account's password with `PATCH /users/me` and lock
+  the owner out.
+
+  Changing the password must require the current one: the request sends `current_password` next to `password`. Without
+  `current_password`, or with a wrong one, the request is rejected with 403 and the error code `wrong_password`, and
+  nothing is changed: not the password, not the full name sent in the same request. Changing only `full_name` does not
+  need the current password.
+
+  The existing test `test_change_password` sends only the new password; update it to send the current password too.
+expected_outcome: resolved
+expected_files:
+- app/services/users.py
+- app/schemas.py
+acceptance:
+- PATCH /users/me with password requires a correct current_password
+- missing or wrong current_password -> 403 wrong_password and nothing changes
+- full_name alone needs no password
+- test_change_password updated to send the current password
+hidden_tests:
+- test_password_change.py

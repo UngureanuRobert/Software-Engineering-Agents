@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+import zlib
 from datetime import UTC, datetime
 
 from engineering_agents.agents.context import fit_context
@@ -25,6 +26,8 @@ from engineering_agents.engine.messages import (
     ChecksIn,
     ChecksOut,
     CleanupIn,
+    CrossCheckIn,
+    CrossCheckOut,
     DeliverIn,
     DeliverOut,
     EventsIn,
@@ -61,7 +64,7 @@ from engineering_agents.repo.gitutil import GitError, apply_patch
 from engineering_agents.repo.store import StoreError
 from engineering_agents.tools import impl as _impl  # noqa: F401  (registers the tools)
 from engineering_agents.tools.base import REGISTRY, Scope, ToolContext, invoke
-from engineering_agents.validation.pipeline import run_checks
+from engineering_agents.validation.pipeline import cross_check, run_checks
 
 # Retryable model errors (connection refused, timeouts, 5xx) are retried for about a minute (2+4+8+16+30 s): long
 # enough for the SSH tunnel to a rented GPU to reconnect, instead of failing the whole node.
@@ -106,6 +109,9 @@ class Activities:
             max_tokens=self.rt.settings.llm_max_output_tokens,
             metadata={"agent": inp.agent, "task": inp.task_id, "node": inp.node_id},
             response_schema=inp.finish_schema if inp.force_finish else None,
+            temperature=inp.temperature,
+            # a sampled step gets a seed derived from its place in the run, so the same step samples the same way
+            seed=None if not inp.temperature else zlib.crc32(f"{inp.transcript_id}#{inp.seq}".encode()),
         )
         response = None
         provider = self.rt.provider.name
@@ -342,6 +348,14 @@ class Activities:
         VALIDATIONS.labels(inp.kind, str(out.report.ok).lower()).inc()
         return out
 
+    async def cross_check(self, inp: CrossCheckIn) -> CrossCheckOut:
+        with tracer.start_as_current_span(
+            "cross-check", attributes={"engineering_agents.task_id": inp.task_id}
+        ) as span:
+            out = await cross_check(self.rt, inp)
+            span.set_attribute("engineering_agents.cross_check.tests", len(out.tests))
+        return out
+
     async def merge_lanes(self, inp: MergeIn) -> MergeOut:
         store = self.rt.store
         head = inp.base
@@ -481,6 +495,7 @@ class Activities:
             "repo_context": self.repo_context,
             "change_context": self.change_context,
             "run_checks": self.run_checks,
+            "cross_check": self.cross_check,
             "merge_lanes": self.merge_lanes,
             "deliver": self.deliver,
             "oracle_apply": self.oracle_apply,

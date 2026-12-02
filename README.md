@@ -8,9 +8,9 @@ every edit becomes a commit; every claim is checked by running the code in a **s
 and routed back to the agent that can fix them; people approve risky changes and answer questions; the result is a
 branch and a PR description that maps every acceptance criterion to the test that proves it. Nothing is merged.
 
-It ships with the means to show that it works: two purpose-built target repositories, a **32-task benchmark** with
-hidden tests (plus a sealed held-out split), a **review benchmark** with seeded defects, and three orchestration
-modes to compare (graph, linear, single agent).
+It ships with the means to show that it works: two purpose-built target repositories, a **40-task benchmark** with
+hidden tests (two sealed held-out splits), a **review benchmark** with seeded defects, and four orchestration modes
+to compare (graph, ensemble, linear, single agent).
 
 ```
   dashboard / REST ──▶ API (FastAPI) ──signals/queries──▶ Temporal ──────────────────────────────┐
@@ -93,15 +93,18 @@ Models: any OpenAI-compatible endpoint — Ollama or vLLM on a GPU, or a hosted 
 | Failure analysis | classifies failures the deterministic rules cannot (code vs test vs spec vs environment) | read |
 | Review | diff against criteria: logic, scope creep, missing criteria, weakened tests | read |
 | Security review | diff with scanner hits on added lines, dependency changes | read |
+| Engineers (ensemble mode) | three resolve the issue independently, code and tests together; the independent tests choose among the changes that pass validation ([ADR-012](docs/adr/012-ensemble-of-independent-engineers.md)) | read, write, run |
 | Validation, delivery | deterministic: the validation pipeline, the clean run, the squashed commit and the PR draft | — |
 
 ## Benchmark
 
-32 tasks on two target repositories (`targets/shopapi`, a FastAPI shop with 89 tests; `targets/ledgerlib`, an
+40 tasks on two target repositories (`targets/shopapi`, a FastAPI shop with 89 tests; `targets/ledgerlib`, an
 accounting library with 72 tests): bug fixes, cross-module bugs, features, refactors, API and database changes,
 security fixes (IDOR, path traversal, sort injection), performance (N+1), a dependency upgrade that needs an
 approval, an ambiguous issue that needs a clarification, a prompt injection and a test-tampering trap. 24 are for
-development, 8 are held out and sealed. Every task's repository is a single orphan commit; hidden tests exist only
+development and 8 are held out and sealed; that held-out set has been run twice, so 8 **fresh** held-out tasks
+(`evals/tasks/fresh`, same mix of categories) were written and sealed on 2026-12-02, before any run of the system on
+them. Every task's repository is a single orphan commit; hidden tests exist only
 in the evaluation sandbox.
 
 ```bash
@@ -111,8 +114,10 @@ uv run engineering-agents bench validate --backend docker
 uv run engineering-agents bench run --mode graph --suite dev --backend docker --label <model>
 ```
 
-Modes: `graph` (the system), `linear` (fixed pipeline, one generic repair), `single` (one agent, every tool),
-`oracle` (the reference patch through the whole pipeline) and `noop` (no change).
+Modes: `graph` (the system as first designed), `ensemble` (independent engineers ranked by independent tests,
+[ADR-012](docs/adr/012-ensemble-of-independent-engineers.md); not yet measured with a model), `linear` (fixed
+pipeline, one generic repair), `single` (one agent, every tool), `oracle` (the reference patch through the whole
+pipeline) and `noop` (no change).
 
 <!-- RESULTS:BEGIN -->
 Without a model (harness and pipeline, Docker sandbox): the self-test passes on 32/32 tasks (hidden tests fail on
@@ -297,7 +302,7 @@ src/engineering_agents/
   observability/   metrics, tracing, logging
 dashboard/         React + Vite
 targets/           the two target repositories and the wheelhouse
-evals/             tasks (dev, heldout), review cases, authoring specs
+evals/             tasks (dev, heldout, fresh), review cases, authoring specs
 infra/             Dockerfile, Kubernetes (kustomize), Terraform (Azure), Prometheus/Grafana/Tempo
 docs/              ADRs, runbook
 ```

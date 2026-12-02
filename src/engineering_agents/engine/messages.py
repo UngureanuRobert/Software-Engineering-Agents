@@ -102,6 +102,25 @@ class SetAsideIn(BaseModel):
     tests: list[str]
 
 
+class CrossCheckIn(BaseModel):
+    task_id: str
+    repo: str
+    profile: str
+    base_sha: str
+    tests_tree: str = Field(description="the independent tests on top of the base commit")
+    candidates: dict[str, str] = Field(description="candidate lane -> tree")
+
+
+class CrossCheckOut(BaseModel):
+    tests: list[str] = Field(default_factory=list, description="every independent test that was collected")
+    informative: list[str] = Field(default_factory=list, description="independent tests that fail on the base")
+    candidates: dict[str, dict[str, Any]] = Field(
+        default_factory=dict, description="lane -> {passed: [...], failed: [...], messages: {test: message}}"
+    )
+    sandbox_runs: int = 0
+    sandbox_seconds: float = 0.0
+
+
 class TreeOut(BaseModel):
     tree: str
     detail: str = ""

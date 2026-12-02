@@ -2,13 +2,15 @@
 # The GPU benchmark plan in one command, one run at a time (runs started side by side share the model's parallel
 # slots and slow each other down 5-10x; see docs/RUNBOOK.md 1.4).
 #
-#   bash scripts/gpu_bench.sh <env file> [check|smoke|intake|dev|heldout|review|all] [label]
+#   bash scripts/gpu_bench.sh <env file> [check|smoke|intake|dev|heldout|review|all|ensemble|ensemble-smoke|ensemble-dev|ensemble-fresh] [label]
 #
 # The env file holds the ENGINEERING_AGENTS_* model settings (docs/RUNBOOK.md 1.3); the SSH tunnel must be open and Docker running.
 # Phases: check (endpoint), smoke (one development task, up to an hour), intake (the intake alone on the development
 # tasks, minutes), dev (graph on the 24 development tasks, about 10 hours on an A40), heldout (graph, linear, single on
 # the 8 held-out tasks, about 4 hours), review (the review benchmark with the model as judge), all (check, smoke, dev,
-# heldout, review). Every benchmark run prints its time and cost estimate first; ENGINEERING_AGENTS_BENCH_MAX_HOURS in the env file
+# heldout, review). Ensemble mode (docs/adr/012): ensemble-smoke (one development task), ensemble-dev (the 24
+# development tasks), ensemble-fresh (the 8 fresh held-out tasks, then the single agent on them as the baseline),
+# ensemble (check and all three). Every benchmark run prints its time and cost estimate first; ENGINEERING_AGENTS_BENCH_MAX_HOURS in the env file
 # caps each run (it stops, exit 3, and --resume continues it). Logs go to .agents/logs/, results to
 # evals/reports/runs/. If the model server or the sandbox goes down the run stops (exit 3) and prints the --resume
 # command; nothing is scored as a failure of the agents.
@@ -28,6 +30,9 @@ set +a
 slots="${ENGINEERING_AGENTS_LLM_MAX_CONCURRENCY:-6}"
 export ENGINEERING_AGENTS_LLM_MAX_CONCURRENCY="$slots"
 graph_tasks=$(( slots / 2 > 0 ? slots / 2 : 1 ))
+candidates="${ENGINEERING_AGENTS_CANDIDATES:-3}"
+# an ensemble task runs its engineers and the test agent at the same time; its other steps use one slot
+ensemble_tasks=$(( (slots + candidates) / (candidates + 1) ))
 cap=()
 if [ -n "${ENGINEERING_AGENTS_BENCH_MAX_HOURS:-}" ]; then cap=(--max-hours "$ENGINEERING_AGENTS_BENCH_MAX_HOURS"); fi
 logs=".agents/logs"
@@ -82,6 +87,19 @@ heldout() {
     --label "$label" ${cap[@]+"${cap[@]}"}
 }
 
+ensemble_smoke() {
+  step ensemble-smoke uv run engineering-agents bench run --mode ensemble --id shopapi-coupon-max-redemptions     --backend docker --label "$label-smoke" ${cap[@]+"${cap[@]}"}
+}
+
+ensemble_dev() {
+  step ensemble-dev uv run engineering-agents bench run --mode ensemble --suite dev --backend docker     --concurrency "$ensemble_tasks" --label "$label" ${cap[@]+"${cap[@]}"}
+}
+
+ensemble_fresh() {
+  step fresh-ensemble uv run engineering-agents bench run --mode ensemble --suite fresh --backend docker     --concurrency "$ensemble_tasks" --label "$label" ${cap[@]+"${cap[@]}"}
+  step fresh-single uv run engineering-agents bench run --mode single --suite fresh --backend docker     --concurrency "$slots" --label "$label" ${cap[@]+"${cap[@]}"}
+}
+
 review() {
   step review uv run engineering-agents bench review --backend docker --concurrency "$graph_tasks" --label "$label"
 }
@@ -94,6 +112,10 @@ case "$phase" in
   heldout) check; heldout ;;
   review) check; review ;;
   all) check; smoke; dev; heldout; review ;;
+  ensemble-smoke) check; ensemble_smoke ;;
+  ensemble-dev) check; ensemble_dev ;;
+  ensemble-fresh) check; ensemble_fresh ;;
+  ensemble) check; ensemble_smoke; ensemble_dev; ensemble_fresh ;;
   *) echo "unknown phase $phase" >&2; exit 2 ;;
 esac
 echo "== $(date +%H:%M:%S) done; logs in $logs/$stamp-*.log"

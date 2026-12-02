@@ -1,0 +1,25 @@
+id: shopapi-discount-cap
+repo: shopapi
+split: fresh
+category: bug_fix
+title: A coupon larger than the basket makes the order total negative
+tags:
+- pricing
+- coupons
+- money
+issue: |
+  Order #5512 used the coupon WELCOME20 (20.00 EUR off) on a 15.00 EUR basket, and its total came out as
+  -5.95 EUR: we owed the customer money.
+
+  A discount must never be larger than the order subtotal. Such an order costs 0.00 (there is no tax on a zero amount),
+  never a negative total. This holds for fixed-amount coupons, percentage coupons and coupons that combine both.
+  Please add a regression test.
+expected_outcome: resolved
+expected_files:
+- app/services/pricing.py
+acceptance:
+- the discount is capped at the subtotal for fixed, percentage and combined coupons
+- such an order totals 0 with 0 tax, never negative
+- regression test added
+hidden_tests:
+- test_discount_cap.py

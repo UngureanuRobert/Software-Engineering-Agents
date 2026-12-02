@@ -77,6 +77,10 @@ class Settings(BaseSettings):
         default=0, description="the model's context window; 0: 65536 (keep it equal to the server's window)"
     )
     llm_temperature: float = 0.0
+    llm_sample_temperature: float = Field(
+        default=0.7, description="ensemble mode: every engineer but the first samples at this temperature"
+    )
+    candidates: int = Field(default=3, ge=1, le=5, description="ensemble mode: engineers working independently")
     llm_max_concurrency: int = Field(
         default=0,
         description="model calls in flight from this process; set it to the server's parallel slots (0: no limit)",

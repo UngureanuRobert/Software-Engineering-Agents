@@ -52,6 +52,8 @@ class LLMRequest(BaseModel):
     tools: list[ToolSchema] = Field(default_factory=list)
     max_tokens: int = 8_192
     metadata: dict[str, str] = Field(default_factory=dict)
+    temperature: float | None = Field(default=None, description="None: the provider's configured temperature")
+    seed: int | None = Field(default=None, description="sampling seed, so a sampled step can be reproduced")
     response_schema: dict[str, Any] | None = Field(
         default=None,
         description="the answer must be the `finish` arguments, one JSON object of this schema; `tools` then holds "

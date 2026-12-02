@@ -22,6 +22,7 @@ class Mode(StrEnum):
     SINGLE = "single"
     ORACLE = "oracle"
     NOOP = "noop"
+    ENSEMBLE = "ensemble"
 
 
 class BudgetLimits(BaseModel):
@@ -51,6 +52,10 @@ class TaskSpecInput(BaseModel):
     oracle_patch: str | None = Field(default=None, description="benchmark oracle mode only: the reference patch")
     oracle_outcome: str | None = None
     demo_inject_fault: bool = False
+    candidates: int = Field(default=3, ge=1, le=5, description="ensemble mode: engineers working independently")
+    sample_temperature: float = Field(
+        default=0.7, ge=0.0, le=2.0, description="ensemble mode: sampling temperature of every engineer but the first"
+    )
 
 
 # ---- agent outputs ---------------------------------------------------------------------------------------------
@@ -223,6 +228,8 @@ class NodeKind(StrEnum):
     SINGLE_AGENT = "single_agent"
     ORACLE = "oracle"
     SET_ASIDE_TESTS = "set_aside_tests"
+    ENGINEER = "engineer"
+    CROSS_CHECK = "cross_check"
 
 
 class NodeStatus(StrEnum):
@@ -250,6 +257,8 @@ AGENT_FOR_NODE: dict[NodeKind, str] = {
     NodeKind.SINGLE_AGENT: "engineer",
     NodeKind.ORACLE: "oracle",
     NodeKind.SET_ASIDE_TESTS: "ci",
+    NodeKind.ENGINEER: "candidate",
+    NodeKind.CROSS_CHECK: "ci",
 }
 
 
@@ -262,6 +271,7 @@ class Node(BaseModel):
     subtask_id: str | None = None
     lane: str = "main"
     instructions: str = ""
+    target: str = Field(default="", description="the tree this node starts from or checks, when not the head")
     attempt: int = 1
     tree_in: str = ""
     tree_out: str = ""
@@ -347,6 +357,21 @@ class ValidationReport(BaseModel):
     sandbox_seconds: float = 0.0
 
 
+class Candidate(BaseModel):
+    """Ensemble mode: one engineer's independent change, its validation and how it does on the independent tests."""
+
+    lane: str
+    temperature: float | None = Field(default=None, description="None: the configured default")
+    tree: str = ""
+    nodes: list[str] = Field(default_factory=list, description="the engineer nodes that worked on it")
+    validation: ValidationReport | None = None
+    repairs: int = 0
+    blind_passed: list[str] = Field(default_factory=list)
+    blind_failed: list[str] = Field(default_factory=list)
+    blind_messages: dict[str, str] = Field(default_factory=dict, description="failing independent test -> message")
+    note: str = ""
+
+
 class Delivery(BaseModel):
     branch: str
     commit: str
@@ -411,6 +436,21 @@ class TaskState(BaseModel):
     merge_conflicts: list[str] = Field(default_factory=list)
     intake_attempts: int = 0
     plan_attempts: int = 0
+    candidates: list[Candidate] = Field(default_factory=list, description="ensemble mode")
+    blind_tree: str = Field(default="", description="ensemble mode: the independent tests on top of the base")
+    blind_informative: list[str] = Field(
+        default_factory=list, description="independent tests that fail on the base commit"
+    )
+    blind_suspect: list[str] = Field(
+        default_factory=list, description="informative independent tests that no valid candidate passes"
+    )
+    chosen: str = Field(default="", description="ensemble mode: the lane of the candidate being delivered")
+    rejected_candidates: list[str] = Field(default_factory=list, description="lanes the reviewer rejected")
+    head_fix: str = Field(default="", description="ensemble mode: why the chosen change is being repaired")
+    head_fixes: int = 0
+    fallback_tree: str = Field(default="", description="the last validated tree of the chosen candidate")
+    fallback_validation: ValidationReport | None = None
+    blind_repair_done: bool = False
 
     def node(self, node_id: str) -> Node:
         for node in self.nodes:
@@ -424,6 +464,9 @@ class TaskState(BaseModel):
     def last(self, kind: NodeKind) -> Node | None:
         nodes = self.nodes_of(kind)
         return nodes[-1] if nodes else None
+
+    def candidate(self, lane: str) -> Candidate | None:
+        return next((c for c in self.candidates if c.lane == lane), None)
 
     def open_nodes(self) -> list[Node]:
         return [n for n in self.nodes if n.status in (NodeStatus.PENDING, NodeStatus.RUNNING)]

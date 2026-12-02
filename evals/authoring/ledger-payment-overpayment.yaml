@@ -1,0 +1,32 @@
+repo: ledgerlib
+gold:
+- file: ledgerlib/invoice.py
+  old: |2
+        def record_payment(self, amount: Money) -> None:
+            if amount.currency != self.currency:
+                raise CurrencyMismatch("payment currency differs from the invoice currency")
+            assert self.paid is not None
+  new: |2
+        def record_payment(self, amount: Money) -> None:
+            if amount.currency != self.currency:
+                raise CurrencyMismatch("payment currency differs from the invoice currency")
+            if self.status == "void":
+                raise ValueError("a void invoice takes no payment")
+            if amount.amount <= 0:
+                raise InvalidAmount("a payment must be positive")
+            if amount.amount > self.balance().amount:
+                raise InvalidAmount("the payment exceeds the open balance")
+            assert self.paid is not None
+- file: tests/test_invoice.py
+  old: |
+    def test_overdue(customer: Customer) -> None:
+  new: |
+    def test_overpayment_is_rejected(customer: Customer) -> None:
+        inv = invoice(customer, LineItem("Service", Decimal(1), Money.of("100", "EUR")))
+        with pytest.raises(InvalidAmount):
+            inv.record_payment(Money.of("119.01", "EUR"))
+        assert inv.paid == Money.zero("EUR")
+        assert inv.status == "open"
+
+
+    def test_overdue(customer: Customer) -> None:

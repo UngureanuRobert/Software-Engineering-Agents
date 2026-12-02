@@ -1,0 +1,30 @@
+id: ledger-payment-overpayment
+repo: ledgerlib
+split: fresh
+category: bug_fix
+title: Overpayments silently close invoices with a negative balance
+tags:
+- invoice
+- payments
+- validation
+issue: |
+  Recording a payment that is larger than what is still owed currently succeeds: the invoice becomes `paid`
+  and `balance()` goes negative, so the extra money disappears from receivables without anyone noticing.
+
+  `Invoice.record_payment()` must reject a payment greater than the open balance with `InvalidAmount`, and leave the
+  invoice exactly as it was (amount paid and status). A payment of zero or a negative amount is rejected the same way.
+  Paying exactly the open balance still marks the invoice `paid`, and a smaller payment keeps it `open`. A `void`
+  invoice takes no payment at all: recording one raises `ValueError`.
+
+  Please add regression tests.
+expected_outcome: resolved
+expected_files:
+- ledgerlib/invoice.py
+acceptance:
+- a payment above the open balance raises InvalidAmount and changes nothing
+- zero or negative payments raise InvalidAmount
+- paying exactly the balance marks the invoice paid; less keeps it open
+- a void invoice rejects payments with ValueError
+- regression tests added
+hidden_tests:
+- test_payment_rules.py

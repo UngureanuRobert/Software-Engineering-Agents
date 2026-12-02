@@ -1,0 +1,53 @@
+diff --git a/app/schemas.py b/app/schemas.py
+index 795e034..7678dd2 100644
+--- a/app/schemas.py
++++ b/app/schemas.py
+@@ -41,6 +41,7 @@ class UserOut(ORM):
+ class UserUpdate(BaseModel):
+     full_name: str | None = Field(default=None, max_length=120)
+     password: str | None = Field(default=None, min_length=1, max_length=200)
++    current_password: str | None = Field(default=None, max_length=200)
+ 
+ 
+ # ---- catalog ----
+diff --git a/app/services/users.py b/app/services/users.py
+index 1b417de..64a89cb 100644
+--- a/app/services/users.py
++++ b/app/services/users.py
+@@ -6,7 +6,7 @@ from sqlalchemy import select
+ from sqlalchemy.orm import Session
+ 
+ from app.config import Settings
+-from app.errors import Conflict, NotFound, Unauthorized, ValidationFailed
++from app.errors import Conflict, Forbidden, NotFound, Unauthorized, ValidationFailed
+ from app.models import User
+ from app.schemas import RegisterIn, UserUpdate
+ from app.security import hash_password, verify_password
+@@ -60,6 +60,10 @@ def get_user(db: Session, user_id: int) -> User:
+ 
+ 
+ def update_user(db: Session, user: User, data: UserUpdate, *, settings: Settings, now: datetime) -> User:
++    if data.password is not None and (
++        data.current_password is None or not verify_password(data.current_password, user.password_hash)
++    ):
++        raise Forbidden("the current password is wrong", code="wrong_password")
+     if data.full_name is not None:
+         user.full_name = data.full_name.strip()
+     if data.password is not None:
+diff --git a/tests/test_users.py b/tests/test_users.py
+index 361cfc5..ae58932 100644
+--- a/tests/test_users.py
++++ b/tests/test_users.py
+@@ -33,7 +33,11 @@ def test_update_me(client: TestClient, auth_headers) -> None:
+ 
+ 
+ def test_change_password(client: TestClient, auth_headers, customer) -> None:
+-    response = client.patch("/users/me", headers=auth_headers, json={"password": "a-brand-new-password"})
++    response = client.patch(
++        "/users/me",
++        headers=auth_headers,
++        json={"password": "a-brand-new-password", "current_password": "correct-horse-battery"},
++    )
+     assert response.status_code == 200
+     login = client.post("/auth/login", json={"email": customer.email, "password": "a-brand-new-password"})
+     assert login.status_code == 200

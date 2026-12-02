@@ -1,0 +1,10 @@
+{
+  "ledger-fx-cross-rates": "ad2b9ef58d229554bb6017b7ac50ff4cd7599a40bf2d634a175d10d6a32985b7",
+  "ledger-payment-overpayment": "c5d234ee8e7932350099bc50dbfbfc14ac7330b9bfa9d26e0781fc8df9786215",
+  "shopapi-cancel-releases-coupon": "2ab6ba064c7ad1c40f018e152decf8a1437f8aff62b9a28909fb37a7c1828646",
+  "shopapi-discount-cap": "d1e9ce9b01b5b5b49d59522f3ada853c4b247c22dc41c469153bef9c78f7ccc7",
+  "shopapi-free-shipping": "e271460d1cf5da161f141ad9b485fe2281a0cfc8b9ac40a2416902113966e803",
+  "shopapi-password-change-current": "04f42d3c13113f282089bcb9c0766a1c5c9f261f04cb4643562d1b58ea1a7f4c",
+  "shopapi-product-ean": "7e0ef7c074b169cf6a6140c81aabe4ea0c6dbca93e3c40d9ce500899cd6adb60",
+  "shopapi-product-restock": "2225bef35665c29ec4c4cbd8e85b5d9b3c761c3f5fef23d874fc3dc75b6e1774"
+}

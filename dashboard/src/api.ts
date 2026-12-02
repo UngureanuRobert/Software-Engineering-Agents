@@ -105,6 +105,16 @@ export interface Approval {
   requested_at: string | null;
 }
 
+export interface Candidate {
+  lane: string;
+  tree: string;
+  temperature: number | null;
+  validation: { ok: boolean } | null;
+  blind_passed: string[];
+  repairs: number;
+  note: string;
+}
+
 export interface TaskState {
   spec: { task_id: string; repo: string; issue: string; title: string; mode: string; base_ref: string; labels: string[] };
   base_sha: string;
@@ -133,6 +143,10 @@ export interface TaskState {
   outcome_reason: string;
   clarification_answers: string[];
   set_aside_tests?: string[];
+  candidates?: Candidate[];
+  chosen?: string;
+  blind_informative?: string[];
+  blind_suspect?: string[];
   started_at: string | null;
   finished_at: string | null;
 }

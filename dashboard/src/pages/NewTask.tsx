@@ -67,6 +67,7 @@ export function NewTask() {
             <label htmlFor="mode">Orchestration</label>
             <select id="mode" value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="graph">graph — full team, parallel, routed repairs</option>
+              <option value="ensemble">ensemble — independent engineers, chosen by independent tests</option>
               <option value="linear">linear — fixed pipeline baseline</option>
               <option value="single">single — one agent baseline</option>
             </select>

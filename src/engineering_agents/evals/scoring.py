@@ -51,6 +51,11 @@ class TaskResult(BaseModel):
     duration_s: float = 0.0
     phase_seconds: dict[str, float] = Field(default_factory=dict)
     nodes: int = 0
+    candidates: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="ensemble mode: every candidate change with its validation and its hidden-test score (analysis "
+        "only: whether a failure came from the candidates or from choosing among them)",
+    )
     error: str = ""
 
 
@@ -114,4 +119,10 @@ def summarize(results: list[TaskResult]) -> dict[str, Any]:
         "by_category": {k: _pct(sum(r.resolved for r in v), len(v)) for k, v in sorted(by_category.items())},
         "by_split": {k: _pct(sum(r.resolved for r in v), len(v)) for k, v in sorted(by_split.items())},
         "unresolved": sorted(f"{r.task_id}#{r.run}" for r in results if not r.resolved),
+        "some_candidate_resolves": sum(
+            any(c.get("hidden_total") and c.get("hidden_passed") == c.get("hidden_total") for c in r.candidates)
+            for r in results
+        )
+        if any(r.candidates for r in results)
+        else None,
     }

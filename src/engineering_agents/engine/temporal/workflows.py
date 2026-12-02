@@ -28,7 +28,7 @@ T = TypeVar("T", bound=BaseModel)
 
 QUEUE_AGENTS = "engineering-agents-agents"
 QUEUE_SANDBOX = "engineering-agents-sandbox"
-SANDBOX_ACTIVITIES = {"run_checks"}
+SANDBOX_ACTIVITIES = {"run_checks", "cross_check"}
 
 RETRY = RetryPolicy(
     initial_interval=timedelta(seconds=2),
