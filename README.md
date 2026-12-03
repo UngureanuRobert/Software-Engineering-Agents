@@ -115,7 +115,7 @@ uv run engineering-agents bench run --mode graph --suite dev --backend docker --
 ```
 
 Modes: `graph` (the system as first designed), `ensemble` (independent engineers ranked by independent tests,
-[ADR-012](docs/adr/012-ensemble-of-independent-engineers.md); not yet measured with a model), `linear` (fixed
+[ADR-012](docs/adr/012-ensemble-of-independent-engineers.md)), `linear` (fixed
 pipeline, one generic repair), `single` (one agent, every tool), `oracle` (the reference patch through the whole
 pipeline) and `noop` (no change).
 
@@ -133,6 +133,13 @@ Docker sandbox, budgets per task: 320 model calls, 150 sandbox runs, 2 hours.
   timings had been seen (see "Changed between the two runs" below).
 
 Raw runs: `evals/reports/2026-11-17-qwen3-coder-30b/` and `evals/reports/2026-11-26-qwen3-coder-30b/`.
+
+**Fresh held-out set, run once** (2026-12-03, A40, code `33b01cf`): eight new tasks sealed before any run of the system
+on them. Ensemble resolved **5/8** and the single agent **5/8**; each delivered one wrong patch, neither asked the
+clarification the ambiguous task needs. The ensemble used about five times the model calls (184 vs 38 per task). In 6 of
+the 7 resolvable tasks at least one ensemble candidate passed every hidden test; one correct choice was lost when its
+engineer rightly declined a reviewer's request and the orchestrator ended the candidate. Raw
+runs: `evals/reports/2026-12-03-qwen3-coder-30b/`.
 
 | Metric (8 held-out tasks), 1st → 2nd run | graph | linear | single |
 |---|---|---|---|
