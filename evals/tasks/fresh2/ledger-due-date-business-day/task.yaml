@@ -1,0 +1,25 @@
+id: ledger-due-date-business-day
+repo: ledgerlib
+split: fresh2
+category: cross_module_bug
+title: Invoices due on a weekend or holiday are overdue a business day too early
+tags:
+- invoice
+- business days
+- aging
+issue: |
+  A customer in Germany got a payment reminder on Monday 30 March 2026 for an invoice due on Saturday 28
+  March, although a payment made on the next business day is on time.
+
+  When an invoice's due date falls on a weekend or on a public holiday of the customer's region, the invoice is due on
+  the next business day: `is_overdue()`, `days_overdue()` and the aging report must all count from that day. Due dates
+  that fall on a business day are unchanged. The business-day rules already exist in `ledgerlib.businessdays`.
+expected_outcome: resolved
+expected_files:
+- ledgerlib/invoice.py
+acceptance:
+- a due date on a weekend or regional public holiday moves to the next business day
+- is_overdue, days_overdue and the aging report count from that day
+- due dates on business days are unchanged
+hidden_tests:
+- test_due_business_day.py

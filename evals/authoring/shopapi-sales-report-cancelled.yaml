@@ -1,0 +1,49 @@
+repo: shopapi
+base:
+- file: app/services/reports.py
+  old: |2
+        """Orders and revenue per day between ``start`` and ``end`` (inclusive); cancelled orders are excluded."""
+  new: |2
+        """Orders and revenue per day between ``start`` and ``end`` (inclusive)."""
+- file: app/services/reports.py
+  old: |2
+            Order.status != "cancelled",
+  new: ''
+- file: tests/test_reports.py
+  old: |2
+        place(client, auth_headers, product.id, 2)
+        cancelled = place(client, auth_headers, product.id, 3)
+        client.post(f"/orders/{cancelled['id']}/cancel", headers=auth_headers)
+  new: |2
+        place(client, auth_headers, product.id, 2)
+gold:
+- file: app/services/reports.py
+  old: |2
+        """Orders and revenue per day between ``start`` and ``end`` (inclusive)."""
+  new: |2
+        """Orders and revenue per day between ``start`` and ``end`` (inclusive); cancelled orders are excluded."""
+- file: app/services/reports.py
+  old: |2
+            Order.created_at < window_end,
+  new: |2
+            Order.created_at < window_end,
+            Order.status != "cancelled",
+- file: tests/test_reports.py
+  old: |
+    def test_report_bounds(client: TestClient, admin_headers) -> None:
+  new: |
+    def test_cancelled_orders_are_not_sales(
+        client: TestClient, auth_headers, admin_headers, make_product, frozen_clock
+    ) -> None:
+        product = make_product(price_cents=1_000, stock=50)
+        kept = place(client, auth_headers, product.id)
+        cancelled = place(client, auth_headers, product.id, 2)
+        client.post(f"/orders/{cancelled['id']}/cancel", headers=auth_headers)
+        report = client.get(
+            "/admin/reports/sales", params={"start": "2026-03-01", "end": "2026-03-05"}, headers=admin_headers
+        ).json()
+        assert report["orders"] == 1
+        assert report["revenue_cents"] == kept["total_cents"]
+
+
+    def test_report_bounds(client: TestClient, admin_headers) -> None:

@@ -1,0 +1,67 @@
+diff --git a/app/routers/orders.py b/app/routers/orders.py
+index e112fd4..77e8f3b 100644
+--- a/app/routers/orders.py
++++ b/app/routers/orders.py
+@@ -31,6 +31,7 @@ def place_order(
+ 
+ @router.get("/orders", response_model=Page[OrderOut])
+ def my_orders(
++    status_filter: str | None = Query(default=None, alias="status"),
+     page: int = 1,
+     size: int | None = None,
+     user: User = Depends(get_current_user),
+@@ -38,7 +39,7 @@ def my_orders(
+     settings: Settings = Depends(get_settings),
+ ) -> Page[OrderOut]:
+     params = page_params(page, size, default_size=settings.default_page_size, max_size=settings.max_page_size)
+-    rows, total = orders.list_orders(db, user, params)
++    rows, total = orders.list_orders(db, user, params, status=status_filter)
+     return Page[OrderOut](
+         items=[OrderOut.model_validate(o) for o in rows],
+         total=total,
+diff --git a/app/services/orders.py b/app/services/orders.py
+index fa6104a..3b2d7a2 100644
+--- a/app/services/orders.py
++++ b/app/services/orders.py
+@@ -78,13 +78,19 @@ def get_order(db: Session, order_id: int, user: User) -> Order:
+     return order
+ 
+ 
+-def list_orders(db: Session, user: User, params: PageParams) -> tuple[list[Order], int]:
++def list_orders(
++    db: Session, user: User, params: PageParams, *, status: str | None = None
++) -> tuple[list[Order], int]:
+     query = (
+         select(Order)
+         .where(Order.user_id == user.id)
+         .options(selectinload(Order.items))
+         .order_by(Order.id.desc())
+     )
++    if status is not None:
++        if status not in STATUSES:
++            raise ValidationFailed(f"unknown status {status!r}")
++        query = query.where(Order.status == status)
+     return paginate(db, query, params)
+ 
+ 
+diff --git a/tests/test_orders.py b/tests/test_orders.py
+index 484ac75..7628cb0 100644
+--- a/tests/test_orders.py
++++ b/tests/test_orders.py
+@@ -75,6 +75,16 @@ def test_list_my_orders(client: TestClient, auth_headers, make_user, login, make
+     assert body["items"][0]["items"][0]["quantity"] == 2
+ 
+ 
++def test_list_my_orders_by_status(client: TestClient, auth_headers, make_product) -> None:
++    product = make_product(stock=10)
++    first = place(client, auth_headers, [(product.id, 1)]).json()
++    place(client, auth_headers, [(product.id, 1)])
++    client.post(f"/orders/{first['id']}/cancel", headers=auth_headers)
++    cancelled = client.get("/orders", params={"status": "cancelled"}, headers=auth_headers).json()
++    assert [o["id"] for o in cancelled["items"]] == [first["id"]]
++    assert client.get("/orders", params={"status": "lost"}, headers=auth_headers).status_code == 422
++
++
+ def test_get_order(client: TestClient, auth_headers, make_product) -> None:
+     order = place(client, auth_headers, [(make_product().id, 1)]).json()
+     response = client.get(f"/orders/{order['id']}", headers=auth_headers)

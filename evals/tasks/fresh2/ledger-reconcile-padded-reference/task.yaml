@@ -1,0 +1,27 @@
+id: ledger-reconcile-padded-reference
+repo: ledgerlib
+split: fresh2
+category: bug_fix
+title: Payments with a padded reference are not matched by reference
+tags:
+- reconcile
+- bank import
+issue: |
+  Our bank's new statement export pads the payment reference with spaces and tabs ("  INV-0042\t"). Since
+  then `reconcile()` no longer matches these payments by their reference: they fall through to the amount pass, which
+  picks the earliest invoice with the same balance, so payments land on the wrong invoice when two invoices have the
+  same amount.
+
+  Leading and trailing whitespace in a reference must be ignored when it is compared with the invoice number, the same
+  way case already is. Whitespace inside a reference still counts ("INV 0042" is not "INV-0042"). Please add a regression
+  test.
+expected_outcome: resolved
+expected_files:
+- ledgerlib/reconcile.py
+acceptance:
+- leading and trailing spaces and tabs in a reference are ignored (case too)
+- a padded reference matches its invoice by reference even when another invoice has the same balance
+- inner whitespace is not ignored
+- regression test added
+hidden_tests:
+- test_padded_references.py

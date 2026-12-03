@@ -57,7 +57,7 @@ class TaskSpec(BaseModel):
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{2,80}$")
     repo: Literal["shopapi", "ledgerlib"]
-    split: Literal["dev", "heldout", "fresh"]
+    split: Literal["dev", "heldout", "fresh", "fresh2"]
     category: Category
     title: str
     issue: str

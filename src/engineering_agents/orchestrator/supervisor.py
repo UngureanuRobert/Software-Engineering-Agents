@@ -38,7 +38,7 @@ from engineering_agents.domain.models import (
 )
 from engineering_agents.engine.protocol import Signals
 from engineering_agents.orchestrator import selection
-from engineering_agents.orchestrator.clarify import settle_clarification
+from engineering_agents.orchestrator.clarify import recheck_note, settle_clarification, undecided_sentences
 from engineering_agents.orchestrator.planning import fallback_plan, in_dependency_order, validate_plan
 
 CODE_LIKE = {
@@ -234,6 +234,11 @@ def _advance(state: TaskState, now: datetime) -> Command:
             state.phase = "clarification"
             state.clarification_requested = True
             return AwaitClarification(state.intake.questions or state.intake.ambiguities or ["Please clarify."])
+        undecided = undecided_sentences(f"{state.spec.title}\n{state.spec.issue}")
+        if undecided and not state.intake_rechecked and not state.clarification_answers:
+            # the issue says a decision is not taken yet and the intake asked nothing: one more look, pointed at it
+            state.intake_rechecked = True
+            return _go(state, "intake", NodeKind.INTAKE, instructions=recheck_note(undecided))
         return _go(state, "analyze", NodeKind.ANALYZE)
     if phase == "clarification":
         if len(state.clarification_answers) > state.clarification_round:
@@ -256,6 +261,8 @@ def _advance(state: TaskState, now: datetime) -> Command:
         return _after_candidate_validation(state)
     if phase == "cross_check":
         return _select(state)
+    if phase == "dispute_check":
+        return _settle_dispute(state)
     if phase == "fix_head":
         return _after_head_fix(state)
     if phase == "check_head":
@@ -691,6 +698,9 @@ def _adopt(state: TaskState, candidate: Candidate) -> None:
     state.head_fixes = 0
     state.fallback_tree = ""
     state.fallback_validation = None
+    state.review_declined = False
+    state.engineer_reply = ""
+    state.disputed_findings = []
 
 
 def _select(state: TaskState) -> Command:
@@ -732,9 +742,31 @@ def _fix_head(state: TaskState, why: str, instructions: str) -> RunNodes:
 
 def _after_head_fix(state: TaskState) -> Command:
     node = state.last(NodeKind.ENGINEER)
-    if node is None or node.status != NodeStatus.SUCCEEDED or node.tree_out == node.tree_in:
+    unchanged = node is None or node.status != NodeStatus.SUCCEEDED or node.tree_out == node.tree_in
+    report = state.validation
+    declined = (
+        unchanged
+        and node is not None
+        and node.status == NodeStatus.SUCCEEDED
+        and state.head_fix == "review"
+        and not state.review_declined
+        and report is not None
+        and report.ok
+        and report.tree == state.head
+    )
+    if declined:
+        # the engineer disagrees with the reviewers and changed nothing: they read its answer before anything else
+        # happens (first fresh held-out run: both reviewers called a correct restock a logic error, without reading
+        # the function it calls; the engineer explained it, and the candidate was dropped)
+        assert node is not None
+        state.review_declined = True
+        state.engineer_reply = node.summary
+        return _review(state)
+    if unchanged:
         error = f": {node.error}" if node is not None and node.error else ""
         return _head_fix_failed(state, f"the engineer changed nothing{error}")
+    state.review_declined = False
+    state.engineer_reply = ""
     return _go(state, "check_head", NodeKind.VALIDATE)
 
 
@@ -791,6 +823,27 @@ def _next_candidate(state: TaskState, reason: str) -> Command:
 REVIEW_ATTEMPTS = 2  # reviews of one change that may end without a verdict before the task stops
 
 
+def _disputed_review(state: TaskState, findings: list[ReviewFinding]) -> Command:
+    """The engineer declined the reviewers' findings and the reviewers, having read its answer, keep them. The
+    independent tests settle it: if the change passes every credible one (fresh results for the current tree), it goes
+    on as a draft with the findings marked as disputed for the maintainer; otherwise the next candidate is tried."""
+    state.disputed_findings = [f"[{f.severity}/{f.category}] {f.file}:{f.line} {f.message}" for f in findings]
+    chosen = state.candidate(state.chosen)
+    stale = chosen is not None and chosen.checked_tree != chosen.tree
+    if stale and state.blind_tree and state.blind_tree != state.base_sha:
+        return _go(state, "dispute_check", NodeKind.CROSS_CHECK)
+    return _settle_dispute(state)
+
+
+def _settle_dispute(state: TaskState) -> Command:
+    chosen = state.candidate(state.chosen)
+    credible = selection.credible_tests(state, selection.valid_candidates(state))
+    if chosen is not None and credible and not selection.missed_credible(state, chosen):
+        return _approvals_or_full(state)
+    state.disputed_findings = []
+    return _next_candidate(state, "the engineer and the reviewers disagree and the independent tests do not settle it")
+
+
 def _after_review_ensemble(state: TaskState) -> Command:
     review, security = state.review, state.security
     review_node = state.last(NodeKind.REVIEW)
@@ -807,6 +860,7 @@ def _after_review_ensemble(state: TaskState) -> Command:
         return _finish(state, Outcome.ESCALATED, f"security review failed: {security_node.error}")
     verdicts = [review] + ([security] if security else [])
     if all(v.verdict == "approve" for v in verdicts):
+        state.review_declined = False
         return _approvals_or_full(state)
     if any(v.verdict == "reject" for v in verdicts):
         reasons = "; ".join(v.summary for v in verdicts if v.verdict == "reject")
@@ -815,6 +869,8 @@ def _after_review_ensemble(state: TaskState) -> Command:
     findings = [f for v in verdicts for f in v.findings if f.severity in ("blocker", "major", "minor")]
     if not findings:
         return _approvals_or_full(state)
+    if state.review_declined:
+        return _disputed_review(state, findings)
     return _repair_chosen(
         state,
         "review",
@@ -988,6 +1044,7 @@ def apply(state: TaskState, result: NodeResult, now: datetime) -> list[Event]:
                     candidate.blind_passed = list(res.get("passed", []))
                     candidate.blind_failed = list(res.get("failed", []))
                     candidate.blind_messages = dict(res.get("messages", {}))
+                    candidate.checked_tree = candidate.tree
         events.append(
             Event(
                 "candidates_ranked",

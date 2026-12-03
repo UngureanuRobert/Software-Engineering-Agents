@@ -14,13 +14,14 @@ from engineering_agents.sandbox.k8s_backend import job_manifest
 
 def test_catalog_shape() -> None:
     tasks = load_tasks(split="all")
-    assert len(tasks) == 40
+    assert len(tasks) == 48
     splits = Counter(t.split for t in tasks)
-    assert splits == {"dev": 24, "heldout": 8, "fresh": 8}
-    assert len({t.id for t in tasks}) == 40
-    # the fresh held-out set mirrors the first one: the same categories, one ambiguous task
-    fresh = Counter(t.category for t in tasks if t.split == "fresh")
-    assert fresh["ambiguous"] == 1 and sum(fresh.values()) == 8
+    assert splits == {"dev": 24, "heldout": 8, "fresh": 8, "fresh2": 8}
+    assert len({t.id for t in tasks}) == 48
+    # each fresh held-out set mirrors the first one: the same mix of categories, one ambiguous task
+    for split in ("fresh", "fresh2"):
+        fresh = Counter(t.category for t in tasks if t.split == split)
+        assert fresh["ambiguous"] == 1 and sum(fresh.values()) == 8
     categories = {t.category for t in tasks}
     assert {
         "bug_fix",
@@ -54,6 +55,13 @@ def test_fresh_heldout_is_sealed() -> None:
     sealed = json.loads((ROOT / "evals" / "tasks" / "fresh.sealed.json").read_text(encoding="utf-8"))
     current = {t.id: task_digest(t.directory) for t in load_tasks(split="fresh")}
     assert current == sealed, "fresh held-out tasks changed after sealing; write new tasks instead"
+
+
+def test_second_fresh_heldout_is_sealed() -> None:
+    # written on 2026-12-03 after the first fresh run had been seen, sealed before any run of the system on it
+    sealed = json.loads((ROOT / "evals" / "tasks" / "fresh2.sealed.json").read_text(encoding="utf-8"))
+    current = {t.id: task_digest(t.directory) for t in load_tasks(split="fresh2")}
+    assert current == sealed, "the second fresh held-out tasks changed after sealing; write new tasks instead"
 
 
 def test_hidden_tests_are_not_in_the_targets() -> None:

@@ -1,0 +1,24 @@
+id: ledger-invoice-void
+repo: ledgerlib
+split: fresh2
+category: feature
+title: Void an invoice issued by mistake
+tags:
+- invoice
+- status
+issue: |
+  Now and then accounting issues an invoice by mistake. Invoice numbers must not have gaps, so the invoice
+  has to stay, but it must stop counting as money owed.
+
+  Add `Invoice.void()`: an open invoice that has received no payment becomes `void`. A void invoice owes nothing: its
+  `balance()` is zero, it is never overdue and it does not appear in the aging report. Voiding an invoice that has
+  received any payment, or one that is already paid or void, raises `ValueError` and changes nothing.
+expected_outcome: resolved
+expected_files:
+- ledgerlib/invoice.py
+acceptance:
+- void() turns an open invoice without payments into a void one
+- a void invoice has a zero balance, is never overdue and is not in the aging report
+- voiding with payments, a paid invoice or a void one raises ValueError and changes nothing
+hidden_tests:
+- test_void.py

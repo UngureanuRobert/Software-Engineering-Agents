@@ -87,7 +87,7 @@ Ensemble mode ([ADR-012](adr/012-ensemble-of-independent-engineers.md)) has its 
 bash scripts/gpu_bench.sh <env file> ensemble qwen3-coder-30b
 ```
 `ensemble-smoke` (one development task), `ensemble-dev` (the 24 development tasks), `ensemble-fresh` (the 8 fresh
-held-out tasks, then the single agent on them as the baseline). An ensemble task runs three engineers and the test
+held-out tasks, then the single agent on them as the baseline), `ensemble-fresh2` (the same on the second fresh set). An ensemble task runs three engineers and the test
 agent at the same time, so the script runs (slots + 3) / 4 tasks at once. Give it room in the env file:
 `ENGINEERING_AGENTS_BUDGET_LLM_CALLS=480`, `ENGINEERING_AGENTS_BUDGET_SANDBOX_RUNS=250`,
 `ENGINEERING_AGENTS_BUDGET_TOKENS=9000000`, `ENGINEERING_AGENTS_BUDGET_TOOL_CALLS=900` (the run file records the budgets). Run nothing else heavy on the laptop's

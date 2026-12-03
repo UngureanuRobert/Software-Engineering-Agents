@@ -1,0 +1,26 @@
+id: shopapi-orders-status-filter
+repo: shopapi
+split: fresh2
+category: feature
+title: Filter my orders by status
+tags:
+- orders
+- api
+issue: |
+  Customers with many orders want to see only the ones that are still open.
+
+  `GET /orders` gets an optional `status` filter (`placed`, `paid`, `shipped` or `cancelled`): only the caller's own
+  orders with that status are listed, and the page counts (`total`, `pages`) are those of the filtered list. An unknown
+  status is rejected with 422 and the error code `validation_failed`, the same way the administrators' order list does.
+  Without the filter the list is unchanged.
+expected_outcome: resolved
+expected_files:
+- app/routers/orders.py
+- app/services/orders.py
+acceptance:
+- GET /orders?status=... lists only the caller's orders with that status
+- total and pages follow the filtered list
+- an unknown status gives 422 validation_failed
+- without the filter nothing changes
+hidden_tests:
+- test_my_orders_by_status.py

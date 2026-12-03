@@ -46,6 +46,11 @@ A run on the laptop with a 3B model, before any GPU run, added three guards: an 
 test agent) cannot finish before it changed a file, an agent that repeats one identical call five times must give its
 final answer, and a review that ends without a verdict is tried once more.
 
+After the first fresh held-out run (5/8, the same as the single agent), two more rules: an engineer that changes
+nothing for review findings sends its answer to the reviewers, and if they keep their findings the independent tests
+decide (a change passing every credible one goes on as a draft with the findings marked as disputed); and an issue that
+says a decision is not taken yet gets the intake to look at that sentence once more.
+
 The benchmark scores every candidate with the hidden tests as well (`candidates` in the run file, analysis only), so
 a failure can be traced to the candidates (none was right) or to the choice (a right one was there).
 

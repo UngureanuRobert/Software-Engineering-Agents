@@ -62,7 +62,7 @@ def _backend(settings: Settings):
 @bench.command("validate")
 def bench_validate(
     ids: list[str] = typer.Argument(None, help="task ids (default: all)"),
-    split: str = typer.Option("all", help="dev | heldout | fresh | all"),
+    split: str = typer.Option("all", help="dev | heldout | fresh | fresh2 | all"),
     backend: str = typer.Option(None, help="docker | local | kubernetes"),
     concurrency: int = typer.Option(3),
 ) -> None:
@@ -101,7 +101,7 @@ def bench_validate(
 @bench.command("run")
 def bench_run(
     mode: Mode = typer.Option(Mode.GRAPH, help="graph | ensemble | linear | single | oracle | noop"),
-    suite: str = typer.Option("dev", help="dev | heldout | fresh | all"),
+    suite: str = typer.Option("dev", help="dev | heldout | fresh | fresh2 | all"),
     candidates: int = typer.Option(None, help="ensemble mode: engineers per task (default: the setting, 3)"),
     ids: list[str] = typer.Option(None, "--id", help="run only these task ids"),
     runs: int = typer.Option(1, help="runs per task (LLM modes are not deterministic)"),

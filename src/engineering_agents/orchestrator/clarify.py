@@ -86,3 +86,38 @@ def settle_clarification(intake: Intake, source: str) -> tuple[Intake, list[str]
         update={"questions": asked, "needs_clarification": bool(asked), "assumptions": assumptions}
     )
     return settled, dropped
+
+
+# Words with which a requester says outright that a decision has not been taken yet. On the first fresh held-out run
+# (2026-12-03) the issue said "The fee and the threshold are not decided yet: logistics is still negotiating with the
+# carrier and will send us both numbers", and the 30B intake wrote "the values will be provided as environment
+# variables in the future" as an assumption instead of asking. On the 40 benchmark issues only that one matches.
+UNDECIDED_PATTERNS = (
+    r"\b(?:not|isn't|aren't|hasn't|haven't|wasn't|weren't)\s+(?:yet\s+)?(?:been\s+)?"
+    r"(?:decided|agreed|settled|finali[sz]ed|determined)\b",
+    r"\b(?:yet|still)\s+to\s+be\s+(?:decided|determined|agreed|defined|confirmed)\b",
+    r"\bto\s+be\s+(?:decided|determined|agreed)\b",
+    r"\b(?:TBD|TBA|TBC)\b",
+    r"\bstill\s+(?:being\s+)?(?:negotiat|discuss|debat|decid)\w*",
+    r"\bundecided\b",
+    r"\b(?:will|'ll)\s+(?:send|tell)\s+(?:us|you)\b",
+)
+UNDECIDED = re.compile("|".join(f"(?:{pattern})" for pattern in UNDECIDED_PATTERNS), re.IGNORECASE)
+SENTENCE = re.compile(r"(?<=[.!?:])\s+|\n+")
+
+
+def undecided_sentences(text: str) -> list[str]:
+    """The sentences of the requester's text that say a decision has not been taken yet ("not decided yet", "still
+    negotiating", "TBD"). The orchestrator asks the intake to look at them again when it asked nothing."""
+    return [s.strip() for s in SENTENCE.split(text) if s.strip() and UNDECIDED.search(s)]
+
+
+def recheck_note(sentences: list[str]) -> str:
+    quoted_text = " ".join(f"“{s}”" for s in sentences[:3])
+    return (
+        f"You did not ask the requester anything, but the issue says: {quoted_text} Read it again. If the change "
+        "needs a value or a rule that these words leave undecided, it cannot be built until the requester decides: "
+        "put it in open_questions (kind deferred, issue_quote: those words, and your assumption) and set "
+        "needs_clarification=true. If the issue settles it elsewhere, or the change does not depend on it, give your "
+        "answer again unchanged."
+    )

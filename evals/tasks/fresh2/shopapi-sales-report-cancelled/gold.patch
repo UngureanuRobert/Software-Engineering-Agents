@@ -1,0 +1,46 @@
+diff --git a/app/services/reports.py b/app/services/reports.py
+index d635b6f..208c00c 100644
+--- a/app/services/reports.py
++++ b/app/services/reports.py
+@@ -14,7 +14,7 @@ MAX_REPORT_DAYS = 366
+ 
+ 
+ def sales_summary(db: Session, start: date, end: date, *, currency: str) -> SalesReport:
+-    """Orders and revenue per day between ``start`` and ``end`` (inclusive)."""
++    """Orders and revenue per day between ``start`` and ``end`` (inclusive); cancelled orders are excluded."""
+     if end < start:
+         raise ValidationFailed("end must not be before start")
+     if (end - start).days >= MAX_REPORT_DAYS:
+@@ -24,6 +24,7 @@ def sales_summary(db: Session, start: date, end: date, *, currency: str) -> Sale
+     query = select(Order).where(
+         Order.created_at >= window_start,
+         Order.created_at < window_end,
++        Order.status != "cancelled",
+         Order.currency == currency,
+     )
+     per_day: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+diff --git a/tests/test_reports.py b/tests/test_reports.py
+index 703fb3d..b1ed520 100644
+--- a/tests/test_reports.py
++++ b/tests/test_reports.py
+@@ -24,6 +24,20 @@ def test_sales_report(client: TestClient, auth_headers, admin_headers, make_prod
+     assert [d["day"] for d in report["days"]] == ["2026-03-02", "2026-03-03"]
+ 
+ 
++def test_cancelled_orders_are_not_sales(
++    client: TestClient, auth_headers, admin_headers, make_product, frozen_clock
++) -> None:
++    product = make_product(price_cents=1_000, stock=50)
++    kept = place(client, auth_headers, product.id)
++    cancelled = place(client, auth_headers, product.id, 2)
++    client.post(f"/orders/{cancelled['id']}/cancel", headers=auth_headers)
++    report = client.get(
++        "/admin/reports/sales", params={"start": "2026-03-01", "end": "2026-03-05"}, headers=admin_headers
++    ).json()
++    assert report["orders"] == 1
++    assert report["revenue_cents"] == kept["total_cents"]
++
++
+ def test_report_bounds(client: TestClient, admin_headers) -> None:
+     backwards = client.get(
+         "/admin/reports/sales", params={"start": "2026-03-05", "end": "2026-03-01"}, headers=admin_headers

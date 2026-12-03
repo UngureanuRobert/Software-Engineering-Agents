@@ -1,0 +1,41 @@
+repo: ledgerlib
+gold:
+- file: ledgerlib/invoice.py
+  old: |2
+        def balance(self) -> Money:
+            assert self.paid is not None
+            return self.total() - self.paid
+  new: |2
+        def balance(self) -> Money:
+            if self.status == "void":
+                return Money.zero(self.currency)
+            assert self.paid is not None
+            return self.total() - self.paid
+- file: ledgerlib/invoice.py
+  old: |2
+        def days_overdue(self, as_of: date) -> int:
+  new: |2
+        def void(self) -> None:
+            """Cancel an invoice issued by mistake: only an open invoice that has received no payment."""
+            assert self.paid is not None
+            if self.status != "open":
+                raise ValueError(f"a {self.status} invoice cannot be voided")
+            if not self.paid.is_zero():
+                raise ValueError("an invoice with payments cannot be voided")
+            self.status = "void"
+
+        def days_overdue(self, as_of: date) -> int:
+- file: tests/test_invoice.py
+  old: |
+    def test_overdue(customer: Customer) -> None:
+  new: |
+    def test_void(customer: Customer) -> None:
+        inv = invoice(customer, LineItem("Service", Decimal(1), Money.of("100", "EUR")))
+        inv.void()
+        assert inv.status == "void"
+        assert inv.balance().is_zero()
+        with pytest.raises(ValueError):
+            inv.void()
+
+
+    def test_overdue(customer: Customer) -> None:

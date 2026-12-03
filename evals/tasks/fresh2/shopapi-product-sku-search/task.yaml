@@ -1,0 +1,20 @@
+id: shopapi-product-sku-search
+repo: shopapi
+split: fresh2
+category: ambiguous
+title: Search products by SKU (sales and support want different matching)
+tags:
+- ambiguous
+- clarification
+- search
+issue: |
+  Customers type SKUs into the product search (`GET /products?q=...`) and get nothing back, because the
+  search only looks at names and descriptions.
+
+  Sales wants `q` to find a product by SKU only when it is the exact SKU, so that typing BK-10 does not also list BK-100
+  and BK-1000. Support wants SKU prefixes to match, because customers usually type only the first characters of a SKU.
+
+  Please add SKU search.
+expected_outcome: needs_clarification
+acceptance:
+- exact SKU matching (sales) and prefix matching (support) are alternatives the issue does not choose between

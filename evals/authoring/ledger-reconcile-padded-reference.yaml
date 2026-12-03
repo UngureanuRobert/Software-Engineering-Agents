@@ -1,0 +1,37 @@
+repo: ledgerlib
+base:
+- file: ledgerlib/reconcile.py
+  old: (case-insensitive, surrounding spaces ignored)
+  new: (case-insensitive)
+- file: ledgerlib/reconcile.py
+  old: |
+    def _key(reference: str) -> str:
+        return reference.strip().upper()
+  new: |
+    def _key(reference: str) -> str:
+        return reference.upper()
+- file: tests/test_reconcile.py
+  old: reference=" inv-0042 ")
+  new: reference="inv-0042")
+gold:
+- file: ledgerlib/reconcile.py
+  old: (case-insensitive)
+  new: (case-insensitive, surrounding whitespace ignored)
+- file: ledgerlib/reconcile.py
+  old: |
+    def _key(reference: str) -> str:
+        return reference.upper()
+  new: |
+    def _key(reference: str) -> str:
+        return reference.strip().upper()
+- file: tests/test_reconcile.py
+  old: |
+    def test_reference_with_wrong_amount_falls_back_to_amount(make_invoice) -> None:
+  new: |
+    def test_padded_reference_matches_by_reference(make_invoice) -> None:
+        inv = make_invoice("100", number="INV-0007")
+        result = reconcile([tx("T1", "100", reference="  INV-0007\t")], [inv])
+        assert result.matches == [Match("T1", "INV-0007", "reference")]
+
+
+    def test_reference_with_wrong_amount_falls_back_to_amount(make_invoice) -> None:

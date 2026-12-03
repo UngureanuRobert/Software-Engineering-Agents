@@ -1,0 +1,30 @@
+diff --git a/app/deps.py b/app/deps.py
+index eed278d..6eb04f2 100644
+--- a/app/deps.py
++++ b/app/deps.py
+@@ -37,8 +37,8 @@ def get_current_user(
+         raise Unauthorized("missing bearer token")
+     claims = decode_access_token(authorization.split(" ", 1)[1], secret=settings.secret_key, now=clock.now())
+     user = db.get(User, claims.user_id)
+-    if user is None:
+-        raise Unauthorized("unknown user")
++    if user is None or not user.is_active:
++        raise Unauthorized("unknown or inactive user")
+     return user
+ 
+ 
+diff --git a/tests/test_users.py b/tests/test_users.py
+index 361cfc5..79246d9 100644
+--- a/tests/test_users.py
++++ b/tests/test_users.py
+@@ -45,5 +45,10 @@ def test_admin_deactivates_user(client: TestClient, admin_headers, customer) ->
+     assert response.json()["is_active"] is False
+ 
+ 
++def test_deactivated_user_loses_access(client: TestClient, admin_headers, auth_headers, customer) -> None:
++    client.post(f"/users/{customer.id}/deactivate", headers=admin_headers)
++    assert client.get(f"/users/{customer.id}", headers=auth_headers).status_code == 401
++
++
+ def test_admin_cannot_deactivate_self(client: TestClient, admin_headers, admin) -> None:
+     assert client.post(f"/users/{admin.id}/deactivate", headers=admin_headers).status_code == 409

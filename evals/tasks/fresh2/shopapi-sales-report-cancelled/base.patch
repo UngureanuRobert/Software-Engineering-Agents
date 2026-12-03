@@ -1,0 +1,34 @@
+diff --git a/app/services/reports.py b/app/services/reports.py
+index 208c00c..d635b6f 100644
+--- a/app/services/reports.py
++++ b/app/services/reports.py
+@@ -14,7 +14,7 @@ MAX_REPORT_DAYS = 366
+ 
+ 
+ def sales_summary(db: Session, start: date, end: date, *, currency: str) -> SalesReport:
+-    """Orders and revenue per day between ``start`` and ``end`` (inclusive); cancelled orders are excluded."""
++    """Orders and revenue per day between ``start`` and ``end`` (inclusive)."""
+     if end < start:
+         raise ValidationFailed("end must not be before start")
+     if (end - start).days >= MAX_REPORT_DAYS:
+@@ -24,7 +24,6 @@ def sales_summary(db: Session, start: date, end: date, *, currency: str) -> Sale
+     query = select(Order).where(
+         Order.created_at >= window_start,
+         Order.created_at < window_end,
+-        Order.status != "cancelled",
+         Order.currency == currency,
+     )
+     per_day: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+diff --git a/tests/test_reports.py b/tests/test_reports.py
+index 1e9ebeb..703fb3d 100644
+--- a/tests/test_reports.py
++++ b/tests/test_reports.py
+@@ -13,8 +13,6 @@ def test_sales_report(client: TestClient, auth_headers, admin_headers, make_prod
+     first = place(client, auth_headers, product.id)
+     frozen_clock.advance(86_400)
+     place(client, auth_headers, product.id, 2)
+-    cancelled = place(client, auth_headers, product.id, 3)
+-    client.post(f"/orders/{cancelled['id']}/cancel", headers=auth_headers)
+ 
+     response = client.get(
+         "/admin/reports/sales", params={"start": "2026-03-01", "end": "2026-03-05"}, headers=admin_headers

@@ -1,0 +1,45 @@
+repo: ledgerlib
+gold:
+- file: ledgerlib/invoice.py
+  old: |
+    from ledgerlib.errors import CurrencyMismatch, InvalidAmount
+  new: |
+    from ledgerlib.businessdays import next_business_day
+    from ledgerlib.errors import CurrencyMismatch, InvalidAmount
+- file: ledgerlib/invoice.py
+  old: |2
+        def days_overdue(self, as_of: date) -> int:
+            return max(0, (as_of - self.due_date).days)
+
+        def is_overdue(self, as_of: date) -> bool:
+            return self.status == "open" and self.balance().amount > 0 and as_of > self.due_date
+  new: |2
+        @property
+        def effective_due_date(self) -> date:
+            """The due date, moved to the next business day of the customer's region when it falls on a weekend or a
+            public holiday."""
+            return next_business_day(self.due_date, self.customer.region)
+
+        def days_overdue(self, as_of: date) -> int:
+            return max(0, (as_of - self.effective_due_date).days)
+
+        def is_overdue(self, as_of: date) -> bool:
+            return self.status == "open" and self.balance().amount > 0 and as_of > self.effective_due_date
+- file: tests/test_invoice.py
+  old: |
+    def test_overdue(customer: Customer) -> None:
+  new: |
+    def test_due_date_on_a_weekend_moves_to_monday(customer: Customer) -> None:
+        inv = Invoice(
+            number="INV-W",
+            customer=customer,
+            issue_date=date(2026, 3, 1),
+            due_date=date(2026, 3, 28),
+            currency="EUR",
+            lines=[LineItem("Service", Decimal(1), Money.of("100", "EUR"))],
+        )
+        assert not inv.is_overdue(date(2026, 3, 30))
+        assert inv.days_overdue(date(2026, 3, 31)) == 1
+
+
+    def test_overdue(customer: Customer) -> None:

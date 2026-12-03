@@ -1,0 +1,49 @@
+diff --git a/ledgerlib/invoice.py b/ledgerlib/invoice.py
+index 0fff194..fae1908 100644
+--- a/ledgerlib/invoice.py
++++ b/ledgerlib/invoice.py
+@@ -95,6 +95,8 @@ class Invoice:
+         return self.subtotal() + self.tax_total()
+ 
+     def balance(self) -> Money:
++        if self.status == "void":
++            return Money.zero(self.currency)
+         assert self.paid is not None
+         return self.total() - self.paid
+ 
+@@ -106,6 +108,15 @@ class Invoice:
+         if not self.balance().amount > 0:
+             self.status = "paid"
+ 
++    def void(self) -> None:
++        """Cancel an invoice issued by mistake: only an open invoice that has received no payment."""
++        assert self.paid is not None
++        if self.status != "open":
++            raise ValueError(f"a {self.status} invoice cannot be voided")
++        if not self.paid.is_zero():
++            raise ValueError("an invoice with payments cannot be voided")
++        self.status = "void"
++
+     def days_overdue(self, as_of: date) -> int:
+         return max(0, (as_of - self.due_date).days)
+ 
+diff --git a/tests/test_invoice.py b/tests/test_invoice.py
+index 4ae9f0c..5aa723a 100644
+--- a/tests/test_invoice.py
++++ b/tests/test_invoice.py
+@@ -85,6 +85,15 @@ def test_payments_and_balance(customer: Customer) -> None:
+     assert inv.status == "paid"
+ 
+ 
++def test_void(customer: Customer) -> None:
++    inv = invoice(customer, LineItem("Service", Decimal(1), Money.of("100", "EUR")))
++    inv.void()
++    assert inv.status == "void"
++    assert inv.balance().is_zero()
++    with pytest.raises(ValueError):
++        inv.void()
++
++
+ def test_overdue(customer: Customer) -> None:
+     inv = invoice(customer, LineItem("Service", Decimal(1), Money.of("100", "EUR")))
+     assert not inv.is_overdue(date(2026, 3, 31))

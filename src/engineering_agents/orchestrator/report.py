@@ -76,6 +76,18 @@ def pr_body(state: TaskState) -> str:
         lines += ["### Review", "", f"Verdict: **{state.review.verdict}** — {state.review.summary}", ""]
         lines += [f"- [{f.severity}] {f.file}:{f.line} {f.message}" for f in state.review.findings]
         lines.append("")
+    if state.disputed_findings:
+        lines += [
+            "### Review findings the engineer disputed",
+            "",
+            "The engineer changed nothing for these and explained why; the reviewers kept them after reading the",
+            "answer. The change passes every independent test that another implementation agrees with. Please check:",
+            "",
+        ]
+        lines += [f"- {f}" for f in state.disputed_findings]
+        if state.engineer_reply:
+            lines += ["", "The engineer's answer:", "", "> " + state.engineer_reply[:1500].replace("\n", "\n> ")]
+        lines.append("")
     if state.security is not None:
         lines += ["### Security review", "", f"Verdict: **{state.security.verdict}** — {state.security.summary}", ""]
     if state.approvals:

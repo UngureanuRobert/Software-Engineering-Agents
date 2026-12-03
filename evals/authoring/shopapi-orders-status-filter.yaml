@@ -1,0 +1,55 @@
+repo: shopapi
+gold:
+- file: app/services/orders.py
+  old: |
+    def list_orders(db: Session, user: User, params: PageParams) -> tuple[list[Order], int]:
+        query = (
+            select(Order)
+            .where(Order.user_id == user.id)
+            .options(selectinload(Order.items))
+            .order_by(Order.id.desc())
+        )
+        return paginate(db, query, params)
+  new: |
+    def list_orders(
+        db: Session, user: User, params: PageParams, *, status: str | None = None
+    ) -> tuple[list[Order], int]:
+        query = (
+            select(Order)
+            .where(Order.user_id == user.id)
+            .options(selectinload(Order.items))
+            .order_by(Order.id.desc())
+        )
+        if status is not None:
+            if status not in STATUSES:
+                raise ValidationFailed(f"unknown status {status!r}")
+            query = query.where(Order.status == status)
+        return paginate(db, query, params)
+- file: app/routers/orders.py
+  old: |
+    def my_orders(
+        page: int = 1,
+  new: |
+    def my_orders(
+        status_filter: str | None = Query(default=None, alias="status"),
+        page: int = 1,
+- file: app/routers/orders.py
+  old: |2
+        rows, total = orders.list_orders(db, user, params)
+  new: |2
+        rows, total = orders.list_orders(db, user, params, status=status_filter)
+- file: tests/test_orders.py
+  old: |
+    def test_get_order(client: TestClient, auth_headers, make_product) -> None:
+  new: |
+    def test_list_my_orders_by_status(client: TestClient, auth_headers, make_product) -> None:
+        product = make_product(stock=10)
+        first = place(client, auth_headers, [(product.id, 1)]).json()
+        place(client, auth_headers, [(product.id, 1)])
+        client.post(f"/orders/{first['id']}/cancel", headers=auth_headers)
+        cancelled = client.get("/orders", params={"status": "cancelled"}, headers=auth_headers).json()
+        assert [o["id"] for o in cancelled["items"]] == [first["id"]]
+        assert client.get("/orders", params={"status": "lost"}, headers=auth_headers).status_code == 422
+
+
+    def test_get_order(client: TestClient, auth_headers, make_product) -> None:

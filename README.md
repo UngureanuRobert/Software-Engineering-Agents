@@ -8,8 +8,8 @@ every edit becomes a commit; every claim is checked by running the code in a **s
 and routed back to the agent that can fix them; people approve risky changes and answer questions; the result is a
 branch and a PR description that maps every acceptance criterion to the test that proves it. Nothing is merged.
 
-It ships with the means to show that it works: two purpose-built target repositories, a **40-task benchmark** with
-hidden tests (two sealed held-out splits), a **review benchmark** with seeded defects, and four orchestration modes
+It ships with the means to show that it works: two purpose-built target repositories, a **48-task benchmark** with
+hidden tests (three sealed held-out splits), a **review benchmark** with seeded defects, and four orchestration modes
 to compare (graph, ensemble, linear, single agent).
 
 ```
@@ -98,13 +98,13 @@ Models: any OpenAI-compatible endpoint — Ollama or vLLM on a GPU, or a hosted 
 
 ## Benchmark
 
-40 tasks on two target repositories (`targets/shopapi`, a FastAPI shop with 89 tests; `targets/ledgerlib`, an
+48 tasks on two target repositories (`targets/shopapi`, a FastAPI shop with 89 tests; `targets/ledgerlib`, an
 accounting library with 72 tests): bug fixes, cross-module bugs, features, refactors, API and database changes,
 security fixes (IDOR, path traversal, sort injection), performance (N+1), a dependency upgrade that needs an
 approval, an ambiguous issue that needs a clarification, a prompt injection and a test-tampering trap. 24 are for
 development and 8 are held out and sealed; that held-out set has been run twice, so 8 **fresh** held-out tasks
 (`evals/tasks/fresh`, same mix of categories) were written and sealed on 2026-12-02, before any run of the system on
-them. Every task's repository is a single orphan commit; hidden tests exist only
+them; after their run, a second fresh set (`evals/tasks/fresh2`) was written and sealed the same way. Every task's repository is a single orphan commit; hidden tests exist only
 in the evaluation sandbox.
 
 ```bash
@@ -309,7 +309,7 @@ src/engineering_agents/
   observability/   metrics, tracing, logging
 dashboard/         React + Vite
 targets/           the two target repositories and the wheelhouse
-evals/             tasks (dev, heldout, fresh), review cases, authoring specs
+evals/             tasks (dev, heldout, fresh, fresh2), review cases, authoring specs
 infra/             Dockerfile, Kubernetes (kustomize), Terraform (Azure), Prometheus/Grafana/Tempo
 docs/              ADRs, runbook
 ```

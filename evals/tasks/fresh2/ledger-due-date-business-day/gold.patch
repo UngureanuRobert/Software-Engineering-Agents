@@ -1,0 +1,53 @@
+diff --git a/ledgerlib/invoice.py b/ledgerlib/invoice.py
+index 0fff194..463e32f 100644
+--- a/ledgerlib/invoice.py
++++ b/ledgerlib/invoice.py
+@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
+ from datetime import date
+ from decimal import Decimal
+ 
++from ledgerlib.businessdays import next_business_day
+ from ledgerlib.errors import CurrencyMismatch, InvalidAmount
+ from ledgerlib.money import Money, sum_money, to_decimal
+ from ledgerlib.tax import TaxTable, default_tax_table
+@@ -106,8 +107,14 @@ class Invoice:
+         if not self.balance().amount > 0:
+             self.status = "paid"
+ 
++    @property
++    def effective_due_date(self) -> date:
++        """The due date, moved to the next business day of the customer's region when it falls on a weekend or a
++        public holiday."""
++        return next_business_day(self.due_date, self.customer.region)
++
+     def days_overdue(self, as_of: date) -> int:
+-        return max(0, (as_of - self.due_date).days)
++        return max(0, (as_of - self.effective_due_date).days)
+ 
+     def is_overdue(self, as_of: date) -> bool:
+-        return self.status == "open" and self.balance().amount > 0 and as_of > self.due_date
++        return self.status == "open" and self.balance().amount > 0 and as_of > self.effective_due_date
+diff --git a/tests/test_invoice.py b/tests/test_invoice.py
+index 4ae9f0c..ece3681 100644
+--- a/tests/test_invoice.py
++++ b/tests/test_invoice.py
+@@ -85,6 +85,19 @@ def test_payments_and_balance(customer: Customer) -> None:
+     assert inv.status == "paid"
+ 
+ 
++def test_due_date_on_a_weekend_moves_to_monday(customer: Customer) -> None:
++    inv = Invoice(
++        number="INV-W",
++        customer=customer,
++        issue_date=date(2026, 3, 1),
++        due_date=date(2026, 3, 28),
++        currency="EUR",
++        lines=[LineItem("Service", Decimal(1), Money.of("100", "EUR"))],
++    )
++    assert not inv.is_overdue(date(2026, 3, 30))
++    assert inv.days_overdue(date(2026, 3, 31)) == 1
++
++
+ def test_overdue(customer: Customer) -> None:
+     inv = invoice(customer, LineItem("Service", Decimal(1), Money.of("100", "EUR")))
+     assert not inv.is_overdue(date(2026, 3, 31))

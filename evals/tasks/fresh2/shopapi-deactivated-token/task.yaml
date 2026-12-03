@@ -1,0 +1,24 @@
+id: shopapi-deactivated-token
+repo: shopapi
+split: fresh2
+category: security
+title: A deactivated account keeps working until its token expires
+tags:
+- auth
+- access control
+issue: |
+  We deactivated an employee's account, and for the next hour that account kept placing orders: the access
+  token issued before the deactivation still works until it expires.
+
+  A deactivated account must lose access at once: every request made with its token is rejected with 401, whatever the
+  endpoint, including the administrators' endpoints for a deactivated administrator. Logging in is already refused for
+  inactive accounts. Active accounts are not affected.
+expected_outcome: resolved
+expected_files:
+- app/deps.py
+acceptance:
+- requests with a deactivated account's token get 401 on every endpoint
+- a deactivated administrator loses the administrator endpoints too
+- active accounts keep working
+hidden_tests:
+- test_deactivated_access.py

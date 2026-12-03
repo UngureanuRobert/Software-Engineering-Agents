@@ -1,0 +1,25 @@
+id: shopapi-sales-report-cancelled
+repo: shopapi
+split: fresh2
+category: bug_fix
+title: The sales report counts cancelled orders
+tags:
+- reports
+- orders
+issue: |
+  The March sales report (`GET /admin/reports/sales`) includes orders that customers cancelled: their totals
+  are part of the revenue, they are counted as orders, and a day on which every order was later cancelled still shows
+  up with sales.
+
+  Cancelled orders are not sales. Leave them out of the report entirely (the order count, the revenue and the list of
+  days), whether they were cancelled on the day they were placed or later. Please add a regression test.
+expected_outcome: resolved
+expected_files:
+- app/services/reports.py
+acceptance:
+- cancelled orders are not counted in orders or revenue
+- a day with only cancelled orders does not appear
+- orders cancelled on a later day are excluded too
+- regression test added
+hidden_tests:
+- test_sales_cancelled.py

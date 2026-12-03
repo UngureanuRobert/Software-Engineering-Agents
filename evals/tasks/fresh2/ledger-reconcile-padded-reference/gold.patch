@@ -1,0 +1,39 @@
+diff --git a/ledgerlib/reconcile.py b/ledgerlib/reconcile.py
+index 663a721..44ed68a 100644
+--- a/ledgerlib/reconcile.py
++++ b/ledgerlib/reconcile.py
+@@ -2,7 +2,7 @@
+ 
+ Two passes, in this order:
+ 
+-1. **Reference**: the transaction reference equals the invoice number (case-insensitive)
++1. **Reference**: the transaction reference equals the invoice number (case-insensitive, surrounding whitespace ignored)
+    and the amount equals the invoice balance.
+ 2. **Amount**: same currency and amount as the invoice balance, booked between the issue date and ``window_days``
+    after the due date. When several invoices qualify, the one issued first wins (then the lowest number).
+@@ -35,7 +35,7 @@ class ReconciliationResult:
+ 
+ 
+ def _key(reference: str) -> str:
+-    return reference.upper()
++    return reference.strip().upper()
+ 
+ 
+ def reconcile(
+diff --git a/tests/test_reconcile.py b/tests/test_reconcile.py
+index b8b705e..28f854c 100644
+--- a/tests/test_reconcile.py
++++ b/tests/test_reconcile.py
+@@ -16,6 +16,12 @@ def test_match_by_reference(make_invoice) -> None:
+     assert result.unmatched_invoices == []
+ 
+ 
++def test_padded_reference_matches_by_reference(make_invoice) -> None:
++    inv = make_invoice("100", number="INV-0007")
++    result = reconcile([tx("T1", "100", reference="  INV-0007\t")], [inv])
++    assert result.matches == [Match("T1", "INV-0007", "reference")]
++
++
+ def test_reference_with_wrong_amount_falls_back_to_amount(make_invoice) -> None:
+     first = make_invoice("100", number="INV-1")
+     second = make_invoice("80", number="INV-2")

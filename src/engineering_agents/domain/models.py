@@ -369,6 +369,7 @@ class Candidate(BaseModel):
     blind_passed: list[str] = Field(default_factory=list)
     blind_failed: list[str] = Field(default_factory=list)
     blind_messages: dict[str, str] = Field(default_factory=dict, description="failing independent test -> message")
+    checked_tree: str = Field(default="", description="the tree the independent tests were last run on")
     note: str = ""
 
 
@@ -451,6 +452,14 @@ class TaskState(BaseModel):
     fallback_tree: str = Field(default="", description="the last validated tree of the chosen candidate")
     fallback_validation: ValidationReport | None = None
     blind_repair_done: bool = False
+    intake_rechecked: bool = Field(default=False, description="the intake was asked to look at undecided words again")
+    review_declined: bool = Field(
+        default=False, description="ensemble: the engineer changed nothing for the reviewers' findings"
+    )
+    engineer_reply: str = Field(default="", description="ensemble: the engineer's answer to the reviewers' findings")
+    disputed_findings: list[str] = Field(
+        default_factory=list, description="ensemble: review findings the engineer declined, delivered as disputed"
+    )
 
     def node(self, node_id: str) -> Node:
         for node in self.nodes:

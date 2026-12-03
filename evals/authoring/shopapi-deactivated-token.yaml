@@ -1,0 +1,27 @@
+repo: shopapi
+base:
+- file: app/deps.py
+  old: |2
+        if user is None or not user.is_active:
+            raise Unauthorized("unknown or inactive user")
+  new: |2
+        if user is None:
+            raise Unauthorized("unknown user")
+gold:
+- file: app/deps.py
+  old: |2
+        if user is None:
+            raise Unauthorized("unknown user")
+  new: |2
+        if user is None or not user.is_active:
+            raise Unauthorized("unknown or inactive user")
+- file: tests/test_users.py
+  old: |
+    def test_admin_cannot_deactivate_self(client: TestClient, admin_headers, admin) -> None:
+  new: |
+    def test_deactivated_user_loses_access(client: TestClient, admin_headers, auth_headers, customer) -> None:
+        client.post(f"/users/{customer.id}/deactivate", headers=admin_headers)
+        assert client.get(f"/users/{customer.id}", headers=auth_headers).status_code == 401
+
+
+    def test_admin_cannot_deactivate_self(client: TestClient, admin_headers, admin) -> None:

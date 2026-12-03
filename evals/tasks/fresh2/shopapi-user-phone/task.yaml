@@ -1,0 +1,36 @@
+id: shopapi-user-phone
+repo: shopapi
+split: fresh2
+category: database_change
+title: Optional phone number on user accounts (new column + migration)
+tags:
+- database
+- migration
+- approval
+- users
+issue: |
+  Couriers need a phone number to reach customers. Let users keep an optional phone number on their
+  account:
+
+  - `PATCH /users/me` accepts `phone` in international (E.164) form: a `+`, then 8 to 15 digits, the first of them not
+    0. Anything else is rejected with 422. Sending `null` removes the number; an update without `phone` leaves it as it
+    is;
+  - the user representation includes `phone` (`null` when not set);
+  - store it in a new nullable `phone` column on `users`, added by Alembic migration revision `0003` (revising `0002`)
+    with a working `downgrade()`; the migrated schema must keep matching the models.
+
+  Schema changes need a maintainer's approval before they are delivered.
+expected_outcome: resolved
+expected_files:
+- app/models.py
+- app/schemas.py
+- app/services/users.py
+approvals:
+- schema_migration
+acceptance:
+- PATCH /users/me accepts an E.164 phone (+, 8-15 digits, first not 0), else 422
+- null removes it; an update without phone keeps it
+- the user representation includes phone (null when unset)
+- nullable column via migration 0003 (down 0002) with downgrade; schema matches models
+hidden_tests:
+- test_user_phone.py

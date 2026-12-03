@@ -72,6 +72,8 @@ def build_prompt(state: TaskState, kind: NodeKind, node_id: str, context: dict[s
             issue_block(state),
             fence("repository overview", context.get("overview", "")),
         ]
+        if node.instructions:
+            parts.append(fence("note from the orchestrator", node.instructions))
     elif kind == NodeKind.ANALYZE:
         parts += [
             "Map the repository for this change.",
@@ -169,6 +171,14 @@ def build_prompt(state: TaskState, kind: NodeKind, node_id: str, context: dict[s
         ]
         if kind == NodeKind.SECURITY_REVIEW:
             parts.append(fence("scanner findings on added lines", context.get("security", "") or "none"))
+        fix = state.last(NodeKind.ENGINEER)
+        if state.review_declined and state.engineer_reply and fix is not None:
+            parts += [
+                fence("your earlier findings, as sent to the engineer", fix.instructions, 8_000),
+                fence("the engineer's answer (it changed nothing)", state.engineer_reply, 4_000),
+                "Check the engineer's answer against the code: read the functions your findings are about. Keep a "
+                "finding only if the answer is wrong; approve if the answer shows the code is right.",
+            ]
         if state.review is not None and kind == NodeKind.REVIEW and state.usage.review_rounds:
             parts.append(
                 "Previous review findings (check they were addressed):\n" + findings_summary(state.review.findings)
