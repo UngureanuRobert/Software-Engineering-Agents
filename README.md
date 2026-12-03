@@ -120,7 +120,7 @@ pipeline, one generic repair), `single` (one agent, every tool), `oracle` (the r
 pipeline) and `noop` (no change).
 
 <!-- RESULTS:BEGIN -->
-Without a model (harness and pipeline, Docker sandbox): the self-test passes on 40/40 tasks (hidden tests fail on
+Without a model (harness and pipeline, Docker sandbox): the self-test passes on 48/48 tasks (hidden tests fail on
 every base and pass with every reference patch); `oracle` resolves every development task through the full
 pipeline (24/24, including the approval and the clarification); `noop` resolves none (0/24). CI gates on both.
 
