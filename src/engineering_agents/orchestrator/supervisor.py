@@ -788,10 +788,19 @@ def _next_candidate(state: TaskState, reason: str) -> Command:
     return _review(state)
 
 
+REVIEW_ATTEMPTS = 2  # reviews of one change that may end without a verdict before the task stops
+
+
 def _after_review_ensemble(state: TaskState) -> Command:
     review, security = state.review, state.security
     review_node = state.last(NodeKind.REVIEW)
     if review is None:
+        # a reviewer that ends without a verdict (a local check with a 3B model) gets one more try on the same change
+        failed = [
+            n for n in state.nodes_of(NodeKind.REVIEW) if n.tree_in == state.head and n.status == NodeStatus.FAILED
+        ]
+        if len(failed) < REVIEW_ATTEMPTS:
+            return _review(state)
         return _finish(state, Outcome.ESCALATED, f"review failed: {review_node.error if review_node else ''}")
     security_node = state.last(NodeKind.SECURITY_REVIEW)
     if security is None and security_node is not None and security_node.status == NodeStatus.FAILED:

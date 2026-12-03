@@ -173,7 +173,7 @@ def bench_run(
             price_per_hour=settings.gpu_cost_per_hour,
         )
         typer.echo(json.dumps({k: v for k, v in run.summary.items() if k != "unresolved"}, indent=2))
-        typer.echo(f"results: evals/reports/runs/{run.run_id}.json")
+        typer.echo(f"results: {output or run_path(run.run_id)}")
         if settings.store == "postgres":
             from engineering_agents.store.postgres import PostgresStore
 

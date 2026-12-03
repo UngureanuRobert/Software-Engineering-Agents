@@ -271,3 +271,52 @@ def test_selection_counts_only_credible_tests() -> None:
     assert [(c.lane, n) for c, n in ranked] == [("candidate-2", 2), ("candidate-1", 1)]
     assert selection.credible_tests(state, [c for c, _ in ranked]) == ["a", "b"]
     assert selection.missed_credible(state, ranked[1][0]) == ["b"]
+
+
+def test_the_pull_request_lists_the_change_s_own_tests_not_the_independent_ones() -> None:
+    from engineering_agents.domain.models import Candidate, TestReportOut
+    from engineering_agents.orchestrator.report import pr_body
+
+    state = new_state(candidates=2)
+    state.intake = INTAKE
+    state.tests_report = TestReportOut(summary="s", criteria_map={"AC1": ["tests/test_spec.py::test_independent"]})
+    report = ValidationReport(tree="c1", kind="fast", ok=True, new_tests=["tests/test_a.py::test_own"])
+    state.candidates = [
+        Candidate(lane="candidate-1", tree="c1", validation=report, blind_passed=["it::a"]),
+        Candidate(lane="candidate-2", tree="c2", validation=report.model_copy(update={"ok": False})),
+    ]
+    state.chosen, state.validation = "candidate-1", report
+    state.blind_informative, state.blind_suspect = ["it::a", "it::b"], ["it::b"]
+    body = pr_body(state)
+    assert "- AC1: works" in body and "`tests/test_a.py::test_own`" in body
+    assert "test_independent" not in body
+    assert "2 engineers resolved the issue independently; 1 change(s) passed validation" in body
+    assert "1 of 2 pass on it; 1 fail on every candidate" in body
+
+
+def test_a_review_without_a_verdict_is_tried_once_more() -> None:
+    class NoVerdictFirst(World):
+        def output(self, state: TaskState, node: Node) -> NodeResult:
+            result = super().output(state, node)
+            if node.kind == NodeKind.REVIEW and sum(1 for n in self.seen if n.kind == NodeKind.REVIEW) == 1:
+                return NodeResult(node_id=node.id, ok=False, error="no valid report after 2 constrained answers")
+            return result
+
+    world = NoVerdictFirst()
+    state = new_state(candidates=2)
+    command = run(state, world)
+    assert isinstance(command, sv.Finish) and command.outcome == Outcome.DELIVERED
+    assert sum(1 for n in world.seen if n.kind == NodeKind.REVIEW) == 2
+
+    class NeverAVerdict(World):
+        def output(self, state: TaskState, node: Node) -> NodeResult:
+            if node.kind == NodeKind.REVIEW:
+                self.seen.append(node)
+                return NodeResult(node_id=node.id, ok=False, error="no valid report")
+            return super().output(state, node)
+
+    stuck = NeverAVerdict()
+    state = new_state(candidates=2)
+    command = run(state, stuck)
+    assert isinstance(command, sv.Finish) and command.outcome == Outcome.ESCALATED
+    assert command.reason.startswith("review failed") and sum(1 for n in stuck.seen if n.kind == NodeKind.REVIEW) == 2

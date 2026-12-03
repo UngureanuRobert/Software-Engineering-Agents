@@ -49,11 +49,17 @@ def _profile(state: TaskState) -> str:
 
 
 def _agent_run(
-    state: TaskState, node: Node, prompt: str, scope: ScopeModel | None = None, temperature: float | None = None
+    state: TaskState,
+    node: Node,
+    prompt: str,
+    scope: ScopeModel | None = None,
+    temperature: float | None = None,
+    require_change: bool = False,
 ) -> AgentRun:
     limits = state.spec.budgets
     return AgentRun(
         temperature=temperature,
+        require_change=require_change,
         max_llm_calls=max(1, limits.llm_calls - state.usage.llm_calls),
         deadline=state.started_at + timedelta(seconds=limits.wall_clock_s) if state.started_at else None,
         task_id=state.spec.task_id,
@@ -305,7 +311,11 @@ async def _run(ex: Executor, state: TaskState, node: Node) -> NodeResult:
                 output.update(fault_injected=True, fault_detail=mutated.detail)
         return _result(node, outcome, output)
     if kind == NodeKind.WRITE_TESTS:
-        outcome = await run_agent(ex, _agent_run(state, node, prompt, ScopeModel(tests_only=True)))
+        # ensemble mode: the independent tests are the point of the node, so it cannot end without writing any
+        first = spec.mode == Mode.ENSEMBLE and not node.instructions
+        outcome = await run_agent(
+            ex, _agent_run(state, node, prompt, ScopeModel(tests_only=True), require_change=first)
+        )
         return _result(node, outcome, {"tests_report": outcome.output} if outcome.ok else {})
     if kind == NodeKind.ANALYZE_FAILURE:
         outcome = await run_agent(ex, _agent_run(state, node, prompt))
@@ -321,7 +331,15 @@ async def _run(ex: Executor, state: TaskState, node: Node) -> NodeResult:
     if kind == NodeKind.ENGINEER:
         candidate = state.candidate(node.lane)
         temperature = candidate.temperature if candidate is not None else None
-        outcome = await run_agent(ex, _agent_run(state, node, prompt, ScopeModel(unrestricted=True), temperature))
+        run = _agent_run(
+            state,
+            node,
+            prompt,
+            ScopeModel(unrestricted=True),
+            temperature,
+            require_change=not node.instructions,  # a repair may decide that nothing needs to change
+        )
+        outcome = await run_agent(ex, run)
         return _result(node, outcome, {"candidate": outcome.output} if outcome.ok else {})
     if kind == NodeKind.SINGLE_AGENT:
         outcome = await run_agent(ex, _agent_run(state, node, prompt, ScopeModel(unrestricted=True)))

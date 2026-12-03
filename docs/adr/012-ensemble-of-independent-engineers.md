@@ -42,6 +42,10 @@ A fourth orchestration mode, `ensemble`, next to graph, linear and single (they 
    validation and delivery are unchanged. The independent tests are not part of the delivered change; the pull
    request says how many of them the change passes.
 
+A run on the laptop with a 3B model, before any GPU run, added three guards: an engineer of the first round (and the
+test agent) cannot finish before it changed a file, an agent that repeats one identical call five times must give its
+final answer, and a review that ends without a verdict is tried once more.
+
 The benchmark scores every candidate with the hidden tests as well (`candidates` in the run file, analysis only), so
 a failure can be traced to the candidates (none was right) or to the choice (a right one was there).
 

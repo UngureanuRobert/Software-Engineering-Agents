@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from engineering_agents.domain.models import TaskState
+from engineering_agents.domain.models import Mode, TaskState
 
 
 def pr_title(state: TaskState) -> str:
@@ -14,11 +14,21 @@ def pr_body(state: TaskState) -> str:
     lines = [f"## {pr_title(state)}", ""]
     if state.intake is not None:
         lines += [state.intake.summary, "", "### Acceptance criteria", ""]
-        tests_map = state.tests_report.criteria_map if state.tests_report else {}
-        lines += ["| Criterion | Tests |", "|---|---|"]
-        for criterion in state.intake.criteria:
-            tests = ", ".join(f"`{t}`" for t in tests_map.get(criterion.id, [])) or "—"
-            lines.append(f"| {criterion.id}: {criterion.text} | {tests} |")
+        if state.spec.mode == Mode.ENSEMBLE:
+            # the test agent's criteria map names the independent tests, which are not part of this change
+            lines += [f"- {c.id}: {c.text}" for c in state.intake.criteria]
+            added = state.validation.new_tests if state.validation else []
+            if added:
+                lines += ["", "Tests added or changed by this change:"]
+                lines += [f"- `{t}`" for t in added[:30]]
+                if len(added) > 30:
+                    lines.append(f"- ... and {len(added) - 30} more")
+        else:
+            tests_map = state.tests_report.criteria_map if state.tests_report else {}
+            lines += ["| Criterion | Tests |", "|---|---|"]
+            for criterion in state.intake.criteria:
+                tests = ", ".join(f"`{t}`" for t in tests_map.get(criterion.id, [])) or "—"
+                lines.append(f"| {criterion.id}: {criterion.text} | {tests} |")
         lines.append("")
         if state.intake.assumptions:
             lines += ["### Decisions taken without asking", ""]

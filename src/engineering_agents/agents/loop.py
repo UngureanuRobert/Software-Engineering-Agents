@@ -4,13 +4,16 @@ Deterministic and engine-agnostic: every model step and every tool call goes thr
 each one is a separate, retryable activity and a crashed worker resumes at the next step. Tool calls run one at a
 time so the workspace checkpoint advances deterministically (each write returns the next tree).
 
-Three guards against the ways local models lose a node (all seen on the development tasks):
+Guards against the ways local models lose a node (seen on the development tasks and on local checks):
 - a few steps before the limit the agent is told how many are left;
 - the last step, and the step after two rejected ``finish`` calls in a row, only offer ``finish`` with the answer
   constrained to its schema (the server enforces the JSON shape while the model writes);
 - a tool called again with the same arguments on an unchanged checkpoint gets the earlier result back with a note
   instead of running again (the same tests rerun without any edit in between; on a local check, a small model sent
-  the same failing edit 25 times in a row). Tool results depend only on their arguments and the checkpoint.
+  the same failing edit 25 times in a row). Tool results depend only on their arguments and the checkpoint. After
+  LOOP_LIMIT such repeats of one call the next step only offers ``finish`` (a 3B model sent one lookup over 40 times);
+- an engineer that must change the repository (``require_change``) cannot finish before it changed a file: on a local
+  check two of three engineers and the test agent reported success after reading one file.
 """
 
 from __future__ import annotations
@@ -39,10 +42,19 @@ EDITING_AGENTS = {"implementation", "test_engineer", "engineer", "candidate"}  #
 WRAP_UP_STEPS = 4  # the agent is warned this many steps before its limit
 FORCE_AFTER_INVALID = 2  # rejected finish calls in a row before the answer is constrained to the schema
 MAX_FORCED_ATTEMPTS = 2  # constrained answers that may fail before the node stops spending model calls
+LOOP_LIMIT = 5  # repeats of one identical call (same arguments, unchanged checkpoint) before the agent must finish
 
 
-def step_note(step: int, max_steps: int, invalid_finishes: int, agent: str, stalled: bool = False) -> tuple[str, bool]:
+def step_note(
+    step: int, max_steps: int, invalid_finishes: int, agent: str, stalled: bool = False, looping: bool = False
+) -> tuple[str, bool]:
     """(orchestrator note before this step, whether the step only offers a schema-constrained ``finish``)."""
+    if looping:
+        return (
+            f"You sent the same call {LOOP_LIMIT + 1} times and got the same result each time. Give your final result "
+            "now, based on what you have done and found so far.",
+            True,
+        )
     if step == max_steps:
         return (
             "This is your last step: no more tool calls. Give your final result now, based on what you have done "
@@ -70,9 +82,19 @@ def call_key(call: ToolCall, tree: str) -> str:
 
 def repeat_note(earlier: int, repeats: int, ok: bool) -> str:
     note = f"(not run again: you sent this exact call at step {earlier} and no file has changed since; same result"
-    if not ok and repeats >= 2:
-        note += ". Repeating it will not change the result: read the current file content and change your approach"
+    if repeats >= 2:
+        note += ". Repeating it will not change the result: " + (
+            "read the current file content and change your approach"
+            if not ok
+            else "use what it returned and take the next step (read the code it points to, or make the change)"
+        )
     return note + ")"
+
+
+NO_CHANGE = (
+    "you have not changed any file yet, and this task needs a change in the repository. Make the change (edit or "
+    "create the files), check it, then call finish"
+)
 
 
 class AgentRun(BaseModel):
@@ -90,6 +112,7 @@ class AgentRun(BaseModel):
     max_tool_calls: int = 120
     max_llm_calls: int | None = Field(default=None, description="what is left of the task's model call budget")
     temperature: float | None = Field(default=None, description="None: the configured temperature")
+    require_change: bool = Field(default=False, description="finish is refused while the checkpoint is unchanged")
     deadline: datetime | None = Field(default=None, description="when the task's wall clock budget ends")
 
 
@@ -148,13 +171,17 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
     schema = finish_schema(agent.output)
     stop_reason = f"no finish after {max_steps} steps"
     steps_used = max_steps
+    looping = False
     for step in range(1, max_steps + 1):
         # the budgets hold inside a node too: one agent must not spend far past them before the supervisor looks again
         over_calls = run.max_llm_calls is not None and usage.llm_calls >= run.max_llm_calls
         if over_calls or (run.deadline is not None and ex.now() >= run.deadline):
             stop_reason, steps_used = "the task budget is used up", step - 1
             break
-        note, force = step_note(step, max_steps, invalid_finishes, run.agent, stalled=nudges >= MAX_TEXT_NUDGES)
+        note, force = step_note(
+            step, max_steps, invalid_finishes, run.agent, stalled=nudges >= MAX_TEXT_NUDGES, looping=looping
+        )
+        looping = False
         if note:
             await ex.call(
                 "transcript_append",
@@ -208,6 +235,8 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
                         output = agent.output.model_validate(arguments)
                         # under constraint the answer is taken as it is; the orchestrator's checks still apply
                         error = "" if force else output_problem(output)
+                        if not error and not force and run.require_change and tree == run.tree:
+                            error = NO_CHANGE
                         finished = None if error else output.model_dump(mode="json")
                     except ValidationError as exc:
                         error = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:6])
@@ -255,6 +284,7 @@ async def run_agent(ex: Executor, run: AgentRun) -> AgentOutcome:
             if key in known_results:
                 earlier, content, ok, repeats = known_results[key]
                 known_results[key] = (earlier, content, ok, repeats + 1)
+                looping = looping or repeats + 1 >= LOOP_LIMIT
                 content = f"{repeat_note(earlier, repeats + 1, ok)}\n{content}"
                 await ex.call(
                     "transcript_append",

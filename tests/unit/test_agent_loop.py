@@ -218,3 +218,37 @@ async def test_a_repeated_failing_call_is_answered_without_running_it() -> None:
     assert outcome.ok and ex.tools_run == ["replace_in_file", "read_file"]
     notes = [text for _, text in ex.appended if text.startswith("(not run again")]
     assert len(notes) == 2 and "change your approach" not in notes[0] and "change your approach" in notes[1]
+
+
+async def test_a_call_repeated_again_and_again_ends_in_a_final_answer() -> None:
+    # found on a local check: a 3B model sent the same successful lookup over 40 times in a row
+    async def lookup_tool(inp: ToolCallInput) -> ToolCallOutput:
+        ex.tools_run.append(inp.call.name)
+        return ToolCallOutput(ok=True, content="app/models.py:73 class Coupon")
+
+    lookup = ("find_symbol", {"name": "Coupon"})
+    ex = FakeExecutor([[lookup]] * 6 + [[("finish", {"verdict": "approve", "summary": "s"})]])
+    ex.tool_call = lookup_tool  # type: ignore[method-assign]
+    outcome = await run_agent(ex, agent_run())
+    assert outcome.ok and outcome.output["verdict"] == "approve"
+    assert ex.tools_run == ["find_symbol"]  # the lookup ran once; the repeats were answered from the first result
+    assert ex.forced == [False] * 6 + [True]  # after LOOP_LIMIT repeats the next step only offers finish
+    notes = [text for _, text in ex.appended if text.startswith("(not run again")]
+    assert "take the next step" not in notes[0] and "take the next step" in notes[1]
+    assert any("same call 6 times" in text for _, text in ex.appended)
+
+
+async def test_an_engineer_that_must_change_something_cannot_finish_first() -> None:
+    # found on a local check: two of three engineers reported success after reading one file
+    report = {"summary": "resolved", "files_changed": []}
+    ex = FakeExecutor([[("finish", report)], [("replace_in_file", {"path": "app/a.py"})], [("finish", report)]])
+    outcome = await run_agent(ex, agent_run(agent="candidate", require_change=True))
+    assert outcome.ok and outcome.tree == "T0+"
+    assert any("you have not changed any file yet" in text for _, text in ex.appended)
+    # without the flag (a repair may find nothing to change) the same report is accepted at once
+    plain = await run_agent(FakeExecutor([[("finish", report)]]), agent_run(agent="candidate"))
+    assert plain.ok and plain.tree == "T0"
+    # an engineer that keeps refusing is constrained after two rejections, and its answer is then taken as it is
+    stubborn = FakeExecutor([[("finish", report)]] * 3)
+    outcome = await run_agent(stubborn, agent_run(agent="candidate", require_change=True))
+    assert outcome.ok and stubborn.forced == [False, False, True] and outcome.tree == "T0"

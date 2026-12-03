@@ -111,8 +111,20 @@ def build_prompt(state: TaskState, kind: NodeKind, node_id: str, context: dict[s
             parts.append(fence("repair instructions", node.instructions))
         else:
             parts.append(
-                "Write tests for every acceptance criterion. The implementation is being written in parallel; "
-                "write the tests from the specification."
+                "Write tests for every acceptance criterion, from the specification: the implementation is being "
+                "written at the same time and you do not see it. The change does not exist yet, so a test of new or "
+                "fixed behaviour must FAIL when you run it now. Run your tests to check that they are collected and "
+                "fail on the missing behaviour (an assertion, or a name the issue asks for that does not exist yet), "
+                "not because of your own test code, a fixture or invalid test data. Never change an expectation to "
+                "make a test pass on the current code. Assert only what the issue and the criteria state (status "
+                "codes, values, error codes and messages they quote); do not assert details they leave open, such as "
+                "the wording of a message they do not give."
+                + (
+                    " Your tests decide which of several independent implementations is delivered, so each "
+                    "expectation must follow from the issue."
+                    if state.spec.mode == Mode.ENSEMBLE
+                    else ""
+                )
             )
     elif kind == NodeKind.ANALYZE_FAILURE:
         report = state.validation
