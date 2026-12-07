@@ -141,6 +141,11 @@ the 7 resolvable tasks at least one ensemble candidate passed every hidden test;
 engineer rightly declined a reviewer's request and the orchestrator ended the candidate. Raw
 runs: `evals/reports/2026-12-03-qwen3-coder-30b/`.
 
+**Second fresh held-out set, run once** (2026-12-03 to 05, A40, code `c0a9a67`, after two fixes found on the first set):
+eight more tasks sealed before any run. Ensemble **6/8**, single agent **5/8**, no wrong delivery by either; neither
+asked the clarification its ambiguous task needs. Over both fresh sets (16 tasks): ensemble 11/16 (69 %), single 10/16
+(62.5 %). Raw runs: `evals/reports/2026-12-05-qwen3-coder-30b/`.
+
 | Metric (8 held-out tasks), 1st → 2nd run | graph | linear | single |
 |---|---|---|---|
 | Resolved (all hidden tests pass) | 1/8 → **3/8** | 0/8 → **3/8** | 2/8 → **4/8** |
