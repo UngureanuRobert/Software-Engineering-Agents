@@ -1,6 +1,6 @@
 # ADR-012: Ensemble mode: independent engineers, chosen by independent tests
 
-**Status:** accepted (2026-12-02); implemented and tested without a model, not yet measured on a GPU
+**Status:** accepted (2026-12-02); implemented; measured on a GPU on two fresh held-out sets (2026-12-03 to 05)
 
 ## Context
 Two runs with `qwen3-coder:30b` on one GPU (results in the README) showed where the graph mode loses tasks:
@@ -63,6 +63,6 @@ a failure can be traced to the candidates (none was right) or to the choice (a r
   and 250 sandbox runs instead of 320 and 150); the run file records the budgets used.
 - Graph remains the documented design for teams with a stronger model; the benchmark compares the modes on the same
   tasks and model.
-- Not measured yet. The held-out set of the first two runs has been seen twice, so a third run on it is a re-test;
-  eight fresh held-out tasks (`evals/tasks/fresh`, sealed in `fresh.sealed.json` before any run of the system on them)
-  give the honest number.
+- Measured on 16 fresh held-out tasks: ensemble 11/16, single agent 10/16 (results in the README). The held-out set of the
+  first two runs had been seen twice, so a third run on it would have been a re-test; two sets of eight new tasks
+  (`evals/tasks/fresh` and `evals/tasks/fresh2`, each sealed before any run of the system on it) give the honest number.
