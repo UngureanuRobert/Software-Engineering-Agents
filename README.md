@@ -321,7 +321,7 @@ docs/              ADRs, runbook
 
 ## Development
 
-Everything the project checks runs locally with one script (Software Engineering Agents has no remote; the script is its CI):
+The checks GitHub Actions runs (`.github/workflows/ci.yml`) also run locally, with one script:
 
 ```bash
 bash scripts/verify_local.sh

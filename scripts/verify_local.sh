@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2317  # the check functions are called indirectly, through step()
-# Every check of the project, run locally. Software Engineering Agents has no remote: this script is its CI
-# (.github/workflows/ci.yml describes the same steps for whoever hosts a copy of the repository).
+# Every check of the project, run locally: the steps of .github/workflows/ci.yml, plus an image vulnerability scan
+# and a workflow lint.
 #
 #   bash scripts/verify_local.sh            everything (about an hour: the benchmarks run in the Docker sandbox)
 #   bash scripts/verify_local.sh --quick    code, tests and infrastructure checks, no benchmarks
