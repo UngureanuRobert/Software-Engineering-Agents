@@ -148,8 +148,9 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: kind
         run: |
-          curl -fsSLo /usr/local/bin/kind https://kind.sigs.k8s.io/dl/v0.27.0/kind-linux-amd64
-          chmod +x /usr/local/bin/kind
+          curl -fsSLo "$RUNNER_TEMP/kind" https://kind.sigs.k8s.io/dl/v0.27.0/kind-linux-amd64
+          chmod +x "$RUNNER_TEMP/kind"
+          echo "KIND=$RUNNER_TEMP/kind" >> "$GITHUB_ENV"
       - name: Images
         run: |
           docker compose build engineering-agents-worker engineering-agents-api

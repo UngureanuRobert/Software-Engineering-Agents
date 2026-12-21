@@ -24,6 +24,8 @@ load_images() {
   local dir
   dir="$(mktemp -d)"
   for image in "${IMAGES[@]}"; do
+    # a fresh machine (a CI runner) has the PostgreSQL and Temporal images only after a pull
+    docker image inspect "$image" >/dev/null 2>&1 || docker pull --platform linux/amd64 "$image"
     # single-platform export: Docker Desktop's multi-platform images do not import into kind directly
     docker save --platform linux/amd64 -o "$dir/image.tar" "$image"
     "$KIND" load image-archive --name "$CLUSTER" "$dir/image.tar" >/dev/null
