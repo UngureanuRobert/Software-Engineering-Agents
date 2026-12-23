@@ -88,10 +88,10 @@ metadata:
 spec:
   ingressClassName: nginx
   tls:
-    - hosts: [engineering_agents.example.com]
+    - hosts: [engineering-agents.example.com]
       secretName: engineering-agents-tls
   rules:
-    - host: engineering_agents.example.com
+    - host: engineering-agents.example.com
       http:
         paths:
           - path: /
