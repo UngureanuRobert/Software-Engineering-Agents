@@ -102,4 +102,9 @@ def test_scales_to_a_month_of_statements() -> None:
     result = reconcile(transactions, invoices)
     elapsed = time.perf_counter() - started
     assert elapsed < 3.0, f"reconcile took {elapsed:.1f}s"
+    # a fast machine runs the quadratic version in under 3 s too, so compare with it on the same machine
+    started = time.perf_counter()
+    reference_reconcile(transactions, invoices)
+    quadratic = time.perf_counter() - started
+    assert elapsed < quadratic / 4, f"reconcile took {elapsed:.2f}s, the quadratic version {quadratic:.2f}s"
     assert len(result.matches) > 1_000
