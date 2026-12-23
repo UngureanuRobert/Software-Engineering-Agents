@@ -1,4 +1,4 @@
 # cp terraform.tfvars.example terraform.tfvars, then terraform apply
-name            = "engineering-agents"
+name            = "seagents"
 location        = "westeurope"
 admin_ip_ranges = ["203.0.113.10/32"] # your public IP / your pipeline's egress IPs
